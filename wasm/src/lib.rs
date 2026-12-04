@@ -184,7 +184,40 @@ pub extern "C" fn mipviz_presolve_model(
     let path = unsafe { read_str(path_ptr, path_len) };
     let name = unsafe { read_str(name_ptr, name_len) };
 
-    match mipviz::extract_presolved_model_data(path, name) {
+    // Read the native export to keep displayed columns/names aligned with the file.
+    let exported = (|| -> Result<_, String> {
+        use lio_highs::ffi::*;
+        let input = std::ffi::CString::new(path).map_err(|e| e.to_string())?;
+        let output = std::ffi::CString::new("/tmp/presolved.mps").unwrap();
+        unsafe {
+            let highs = Highs_create();
+            let quiet = std::ffi::CString::new("output_flag").unwrap();
+            Highs_setBoolOptionValue(highs, quiet.as_ptr(), 0);
+            let status = Highs_readModel(highs, input.as_ptr());
+            if status < 0 {
+                Highs_destroy(highs);
+                return Err("HiGHS could not read the model".into());
+            }
+            let status = Highs_presolve(highs);
+            if status < 0 {
+                Highs_destroy(highs);
+                return Err("HiGHS presolve failed".into());
+            }
+            let model_status = Highs_getModelStatus(highs);
+            if model_status == kHighsModelStatusInfeasible || model_status == kHighsModelStatusUnboundedOrInfeasible {
+                Highs_destroy(highs);
+                return Err("HiGHS presolve detected an infeasible or unbounded model; no reduced instance is available".into());
+            }
+            let status = Highs_writePresolvedModel(highs, output.as_ptr());
+            Highs_destroy(highs);
+            if status < 0 { return Err("HiGHS could not export the presolved model".into()); }
+        }
+        let text = std::fs::read_to_string("/tmp/presolved.mps").map_err(|e| e.to_string())?;
+        let mut resp = mipviz::extract_model_data_from_str(&text, name)?;
+        resp.name = format!("{} (presolved by HiGHS)", resp.name);
+        Ok(resp)
+    })();
+    match exported {
         Ok(resp) => {
             set_result(serde_json::to_string(&resp).unwrap());
             0
@@ -211,7 +244,7 @@ pub extern "C" fn mipviz_presolve_model_scip(
     let path = unsafe { read_str(path_ptr, path_len) };
     let name = unsafe { read_str(name_ptr, name_len) };
 
-    match mipviz::extract_presolved_model_data_scip(path, name) {
+    match mipviz::extract_presolved_model_data_scip_with_export(path, name, Some("/tmp/presolved.mps")) {
         Ok(resp) => {
             set_result(serde_json::to_string(&resp).unwrap());
             0

@@ -95,6 +95,7 @@ const API = (() => {
 
         const pathStr = writeString(path);
         const name = writeString(file.name);
+        try { Module.FS.unlink('/tmp/presolved.mps'); } catch (_) {}
         const presolveFn = solver === 'scip'
             ? Module._mipviz_presolve_model_scip
             : Module._mipviz_presolve_model;
@@ -104,6 +105,9 @@ const API = (() => {
 
         const result = readResult();
         if (status !== 0) throw new Error(result.error || 'Presolve failed');
+        const bytes = Module.FS.readFile('/tmp/presolved.mps');
+        result.presolved_file = new Blob([bytes], { type: 'application/octet-stream' });
+        Module.FS.unlink('/tmp/presolved.mps');
         return result;
     }
 

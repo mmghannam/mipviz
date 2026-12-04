@@ -22,6 +22,7 @@ let fractionalFilterInput = document.getElementById('con-fractional-filter');
 let filterPill = document.getElementById('active-filter-pill');
 let hashUpdates = 0;
 function updateHashState() { hashUpdates++; }
+function refreshCliquesImplications() {}
 `, context);
 for (const name of ['resetFractionalFilter', 'buildConditions', 'updateFilterPill', 'resetConstraintFilters']) {
     const start = source.indexOf('function ' + name + '(');

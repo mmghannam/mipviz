@@ -369,6 +369,15 @@ pub fn extract_presolved_model_data_scip(
     path: &str,
     original_name: &str,
 ) -> Result<ModelResponse, String> {
+    extract_presolved_model_data_scip_with_export(path, original_name, None)
+}
+
+/// Export from the same SCIP state used to construct the displayed presolved model.
+pub fn extract_presolved_model_data_scip_with_export(
+    path: &str,
+    original_name: &str,
+    export_path: Option<&str>,
+) -> Result<ModelResponse, String> {
     unsafe {
         let mut scip: *mut scip_sys::SCIP = std::ptr::null_mut();
         scip_sys::SCIPcreate(&mut scip);
@@ -497,6 +506,14 @@ pub fn extract_presolved_model_data_scip(
         };
         let obj_offset = scip_sys::SCIPgetTransObjoffset(scip);
 
+        if let Some(export_path) = export_path {
+            let output = CString::new(export_path).map_err(|e| e.to_string())?;
+            let ret = scip_sys::SCIPwriteTransProblem(scip, output.as_ptr(), std::ptr::null(), 0);
+            if ret != scip_sys::SCIP_Retcode_SCIP_OKAY {
+                scip_sys::SCIPfree(&mut scip);
+                return Err(format!("SCIP failed to export presolved model (code {})", ret));
+            }
+        }
         scip_sys::SCIPfree(&mut scip);
 
         let model_name = format!("{} (presolved by SCIP)", strip_mps_suffix(original_name));

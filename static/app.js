@@ -73,6 +73,21 @@ const constraintsList = document.getElementById('constraints-list');
 const constraintsCount = document.getElementById('constraints-count');
 const showMoreBtn = document.getElementById('show-more-btn');
 const newUploadBtn = document.getElementById('new-upload-btn');
+let presolvedDownloadUrl = null;
+function updatePresolvedDownload() {
+    const button = document.getElementById('download-presolved-btn');
+    if (presolvedDownloadUrl) URL.revokeObjectURL(presolvedDownloadUrl);
+    presolvedDownloadUrl = null;
+    button.removeAttribute('href');
+    button.classList.add('hidden');
+    if (!isPresolved || !modelData || !modelData.presolved_file) return;
+    presolvedDownloadUrl = URL.createObjectURL(modelData.presolved_file);
+    const base = currentUploadFile.name.replace(/\.gz$/i, '').replace(/\.[^.]+$/, '');
+    button.href = presolvedDownloadUrl;
+    button.download = base + '-presolved.mps';
+    button.classList.remove('hidden');
+}
+
 const downloadBtn = document.getElementById('download-btn');
 const mathToggle = document.getElementById('math-toggle');
 const presolveBtn = document.getElementById('presolve-btn');
@@ -224,24 +239,24 @@ function getTopLevelItems() {
 }
 
 // Recursively evaluate a group (which may contain chips and/or nested groups).
-function evalGroup(g, con, conIdx) {
+function evalGroup(g, con, conIdx, matches) {
     var res = g.memberIds.map(function(id) {
         var sub = filterGroups.filter(function(x) { return x.id === id; })[0];
-        if (sub) return evalGroup(sub, con, conIdx);
+        if (sub) return evalGroup(sub, con, conIdx, matches);
         var c = conditionsById[id];
-        return c ? filterResult(id, c.matches(con, conIdx)) : true;
+        return c ? filterResult(id, matches ? matches(c, con, conIdx) : c.matches(con, conIdx)) : true;
     });
     return filterResult(g.id, combineBools(res, g.op));
 }
 
 // Evaluate the filter expression (nested groups + singletons, combined by topLevelOp).
-function constraintMatchesActiveFilters(con, conIdx) {
+function constraintMatchesActiveFilters(con, conIdx, matches) {
     var conds = Object.keys(conditionsById).map(function(id) { return conditionsById[id]; });
     if (conds.length === 0) return true;
     var items = getTopLevelItems();
     var results = items.map(function(item) {
-        if (item.type === 'group') return evalGroup(item.g, con, conIdx);
-        return filterResult(item.c.id, item.c.matches(con, conIdx));
+        if (item.type === 'group') return evalGroup(item.g, con, conIdx, matches);
+        return filterResult(item.c.id, matches ? matches(item.c, con, conIdx) : item.c.matches(con, conIdx));
     });
     if (results.length === 0) return true;
     return combineBools(results, topLevelOp);
@@ -279,6 +294,7 @@ function renderFilterGroupBox(g) {
 }
 
 function updateFilterPill() {
+    refreshCliquesImplications();
     if (!filterPill) return;
     buildConditions();
     var conds = Object.keys(conditionsById).map(function(id) { return conditionsById[id]; });
@@ -1594,8 +1610,50 @@ function updateSolverSettingsIndicator() {
 })();
 
 // --- Cliques & Implications ---
+let cliquesImplicationsData = null;
+
+// Keep complete relations: filtering must never turn an equation clique into a partial sum.
+function filterCliquesImplications(data) {
+    buildConditions();
+    const scopes = new Map();
+    Object.values(conditionsById).forEach(function(c) {
+        if (!['type', 'conname', 'nz'].includes(c.kind)) return;
+        const vars = new Set();
+        modelData.constraints.forEach(function(row, i) {
+            if (c.matches(row, i)) row.terms.forEach(function(t) { if (t.coeff !== 0) vars.add(t.var_index); });
+        });
+        scopes.set(c.id, vars);
+    });
+    function matches(c, relation) {
+        if (scopes.has(c.id)) return relation.terms.some(function(t) { return scopes.get(c.id).has(t.var_index); });
+        if (c.kind === 'component') return relation.terms.some(function(t) { return activeComponentFilter.colSet.has(t.var_index); });
+        return c.matches(relation);
+    }
+    function keep(indices) {
+        const relation = { terms: indices.filter(function(i) { return i != null; }).map(function(i) { return {var_index: i, coeff: 1}; }) };
+        if (activeVarNameFilter && !relation.terms.some(function(t) {
+            const v = modelData.variables[t.var_index];
+            return v && v.name.toLowerCase().includes(activeVarNameFilter.toLowerCase());
+        })) return false;
+        return constraintMatchesActiveFilters(relation, null, matches);
+    }
+    const cliques = data.cliques.filter(function(c) { return keep(c.members.map(function(m) { return m.var_index; })); });
+    const implications = data.implications.filter(function(imp) { return keep([imp.from_var_index, imp.to_var_index]); });
+    return Object.assign({}, data, {cliques: cliques, implications: implications,
+        num_cliques: cliques.length, num_implications: implications.length});
+}
+
+function refreshCliquesImplications() {
+    if (!cliquesImplicationsData || cliquesPanel.classList.contains('hidden')) return;
+    const openSections = new Set(Array.from(cliquesPanel.querySelectorAll('details[open]')).map(function(d) { return d.dataset.relation; }));
+    renderCliquesImplications(filterCliquesImplications(cliquesImplicationsData));
+    cliquesPanel.querySelectorAll('details').forEach(function(d) { d.open = openSections.has(d.dataset.relation); });
+}
+
 
 async function fetchCliquesImplications(solver) {
+    const fetchedModel = modelData;
+    cliquesImplicationsData = null;
     cliquesPanel.classList.remove('hidden');
     cliquesPanel.innerHTML = '<div class="cliques-header"><h3>Cliques &amp; Implications</h3></div>' +
         '<p class="cliques-loading">Loading from ' + escapeHtml(solver.toUpperCase()) + '…</p>';
@@ -1603,8 +1661,11 @@ async function fetchCliquesImplications(solver) {
     try {
         if (!currentUploadFile) throw new Error('No model loaded');
         var data = await API.getCliquesImplications(currentUploadFile, solver);
-        renderCliquesImplications(data);
+        if (modelData !== fetchedModel) return;
+        cliquesImplicationsData = data;
+        refreshCliquesImplications();
     } catch (err) {
+        if (modelData !== fetchedModel) return;
         cliquesPanel.innerHTML = '<div class="cliques-header"><h3>Cliques &amp; Implications</h3>' +
             '<button class="cliques-close" onclick="cliquesPanel.classList.add(\'hidden\')">&times;</button></div>' +
             '<p class="cliques-error">Error: ' + escapeHtml(err.message) + '</p>';
@@ -1683,7 +1744,7 @@ function renderCliquesImplications(data) {
 
     // Cliques list (collapsible)
     if (data.cliques.length > 0) {
-        html += '<details class="cliques-detail-section">';
+        html += '<details class="cliques-detail-section" data-relation="cliques">';
         html += '<summary><h4>Cliques (' + data.cliques.length + ')</h4></summary>';
         html += '<div class="cliques-list">';
         for (var i = 0; i < data.cliques.length; i++) {
@@ -1706,7 +1767,7 @@ function renderCliquesImplications(data) {
 
     // Implications list (collapsible)
     if (data.implications.length > 0) {
-        html += '<details class="cliques-detail-section">';
+        html += '<details class="cliques-detail-section" data-relation="implications">';
         html += '<summary><h4>Implications (' + data.implications.length + ')</h4></summary>';
         html += '<div class="implications-list">';
         for (var i = 0; i < data.implications.length; i++) {
@@ -1749,7 +1810,7 @@ function renderCliquesImplications(data) {
     }
 
     if (data.num_cliques === 0 && data.num_implications === 0) {
-        html += '<p class="cliques-empty">No cliques or implications found during presolve.</p>';
+        html += '<p class="cliques-empty">' + (cliquesImplicationsData && (cliquesImplicationsData.cliques.length || cliquesImplicationsData.implications.length) ? 'No cliques or implications match the current filters.' : 'No cliques or implications found during presolve.') + '</p>';
     }
 
     cliquesPanel.innerHTML = html;
@@ -1996,6 +2057,7 @@ varNameFilterInput.addEventListener('input', function() {
     varNameDebounce = setTimeout(function() {
         activeVarNameFilter = varNameFilterInput.value.trim();
         renderVariablesInit();
+        refreshCliquesImplications();
     }, 500);
 });
 
@@ -2064,6 +2126,8 @@ function showLoadingSkeleton() {
 }
 
 function showResults() {
+    updatePresolvedDownload();
+    cliquesImplicationsData = null;
     uploadSection.classList.add('hidden'); heroSection.classList.add('hidden');
     uploadStatus.classList.add('hidden');
     resultsSection.classList.remove('hidden');
