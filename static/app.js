@@ -45,6 +45,7 @@ let activeNzFilterValue = null;    // number | null — nonzero-count bound (use
 let activeNzFilterOp = '<=';        // '<=' | '=' | '>='
 let activeComponentFilter = null; // { index, rowSet, colSet } or null
 let activeConstraintVarFilter = null; // constraint index or null
+let activeFractionalFilter = false;
 let lpSolution = null; // { col_values, objective_value, status } or null
 
 // Grouped filter expression state (one-level grouping).
@@ -79,6 +80,25 @@ const cliquesPanel = document.getElementById('cliques-panel');
 const symmetryPanel = document.getElementById('symmetry-panel');
 const solveLpBtn = document.getElementById('solve-lp-btn');
 const solveMipBtn = document.getElementById('solve-mip-btn');
+const fractionalFilterInput = document.getElementById('con-fractional-filter');
+fractionalFilterInput.addEventListener('change', function() {
+    activeFractionalFilter = this.checked;
+    applyFilters();
+});
+
+function resetFractionalFilter() {
+    activeFractionalFilter = false;
+    fractionalFilterInput.checked = false;
+    negatedFilterIds.delete('fractional');
+    filterGroups.forEach(function(g) { g.memberIds = g.memberIds.filter(function(id) { return id !== 'fractional'; }); });
+    filterGroups = filterGroups.filter(function(g) { return g.memberIds.length > 1; });
+}
+
+function updateFractionalFilter() {
+    fractionalFilterInput.disabled = !(lpSolution && lpSolution.col_values);
+    if (fractionalFilterInput.disabled) resetFractionalFilter();
+}
+
 const filterPill = document.getElementById('active-filter-pill');
 
 function combineBools(vals, op) {
@@ -106,6 +126,17 @@ function buildConditions() {
                 id: 'var:' + vi, kind: 'var', value: vi, label: 'x' + vi,
                 matches: function(con) { return con.terms.some(function(t) { return String(t.var_index) === String(vi); }); }
             });
+        });
+    }
+    if (activeFractionalFilter && lpSolution && lpSolution.col_values) {
+        add({
+            id: 'fractional', kind: 'fractional', label: 'fractional value',
+            matches: function(con) {
+                return con.terms.some(function(t) {
+                    var value = lpSolution.col_values[t.var_index];
+                    return t.coeff !== 0 && Number.isFinite(value) && Math.abs(value - Math.round(value)) > 1e-6;
+                });
+            }
         });
     }
     if (activeConNameFilter) {
@@ -318,6 +349,9 @@ function removeFilterCondition(condId) {
     var c = conditionsById[condId];
     if (!c) return;
     switch (c.kind) {
+        case 'fractional':
+            resetFractionalFilter();
+            break;
         case 'type':
             activeTypeFilter.delete(c.value);
             var tag = document.querySelector('.type-tag[data-type="' + CSS.escape(c.value) + '"]');
@@ -510,6 +544,7 @@ function nzOpSymbol(op) {
 }
 
 function clearAllFilters() {
+    resetFractionalFilter();
     filterGroups = [];
     negatedFilterIds.clear();
     topLevelOp = 'and';
@@ -1949,6 +1984,7 @@ function showResults() {
     selectedGroupIds = new Set();
     selectedChipIds = new Set();
     lpSolution = null;
+    updateFractionalFilter();
     solveLpBtn.textContent = 'Solve LP';
     solveLpBtn.classList.remove('active');
     cliquesPanel.classList.add('hidden');
@@ -2515,7 +2551,9 @@ function varTipLpAttr(i) {
 }
 
 function refreshLpDependentViews() {
+    updateFractionalFilter();
     if (!modelData) return;
+    updateFilterPill();
     renderVariablesInit();
     renderObjective();
     renderConstraintsInit();
@@ -3460,6 +3498,7 @@ function resetPlaygroundState() {
 // Clear all constraint/variable filters and the filter input elements.
 // Does not re-render — callers typically re-render the whole model anyway.
 function resetConstraintFilters() {
+    resetFractionalFilter();
     activeTypeFilter.clear();
     activeVarFilter.clear();
     activeConNameFilter = '';
