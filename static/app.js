@@ -1043,12 +1043,45 @@ function renderInstanceMeta(instanceName) {
     }
 }
 
-// --- Recents (localStorage) ---
+// --- Recents (localStorage metadata, IndexedDB uploaded files) ---
 // Each entry: { name, source: 'instance' | 'upload', fileName? }
-// Uploaded file content stored separately as 'mipviz_file:<fileName>'
+// Legacy localStorage file contents remain readable for existing recent entries.
 const RECENTS_KEY = 'mipviz_recents';
 const MAX_RECENTS = 12;
-const MAX_UPLOAD_CACHE_SIZE = 2 * 1024 * 1024; // 2MB
+const sessionUploadCache = new Map();
+let uploadCacheDbPromise = null;
+
+function uploadCacheDb() {
+    if (!uploadCacheDbPromise) {
+        uploadCacheDbPromise = new Promise(function(resolve, reject) {
+            const request = indexedDB.open('mipviz_uploads', 1);
+            request.onupgradeneeded = function() { request.result.createObjectStore('files'); };
+            request.onsuccess = function() { resolve(request.result); };
+            request.onerror = function() { reject(request.error); };
+        }).catch(function(err) {
+            uploadCacheDbPromise = null;
+            throw err;
+        });
+    }
+    return uploadCacheDbPromise;
+}
+
+async function uploadedFileStore(mode, operation) {
+    const db = await uploadCacheDb();
+    return new Promise(function(resolve, reject) {
+        const transaction = db.transaction('files', mode);
+        const request = operation(transaction.objectStore('files'));
+        transaction.oncomplete = function() { resolve(request.result); };
+        transaction.onerror = function() { reject(transaction.error); };
+        transaction.onabort = function() { reject(transaction.error); };
+    });
+}
+
+function deleteCachedUpload(fileName) {
+    sessionUploadCache.delete(fileName);
+    try { localStorage.removeItem('mipviz_file:' + fileName); } catch (_) {}
+    uploadedFileStore('readwrite', function(store) { return store.delete(fileName); }).catch(function() {});
+}
 
 function getRecents() {
     try {
@@ -1069,22 +1102,44 @@ function addRecent(name, source, fileName) {
         var evicted = recents.slice(MAX_RECENTS);
         evicted.forEach(function (r) {
             if (r.source === 'upload' && r.fileName) {
-                localStorage.removeItem('mipviz_file:' + r.fileName);
+                deleteCachedUpload(r.fileName);
             }
         });
         recents.length = MAX_RECENTS;
     }
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+    try { localStorage.setItem(RECENTS_KEY, JSON.stringify(recents)); } catch (_) {}
     renderRecents();
 }
 
-function cacheUploadedFile(file, text) {
-    if (text.length > MAX_UPLOAD_CACHE_SIZE) return;
+async function cacheUploadedFile(file) {
+    // Keep reopening available during this session even if persistent storage is denied/full.
+    sessionUploadCache.set(file.name, file);
     try {
-        localStorage.setItem('mipviz_file:' + file.name, text);
-    } catch (e) {
-        // localStorage full — silently skip
+        await uploadedFileStore('readwrite', function(store) { return store.put(file, file.name); });
+        try { localStorage.removeItem('mipviz_file:' + file.name); } catch (_) {}
+        return true;
+    } catch (_) {
+        // Avoid reopening an older file with this name after a failed overwrite.
+        try { localStorage.removeItem('mipviz_file:' + file.name); } catch (_) {}
+        try {
+            await uploadedFileStore('readwrite', function(store) { return store.delete(file.name); });
+        } catch (_) {}
+        return false;
     }
+}
+
+async function getCachedUpload(fileName) {
+    if (sessionUploadCache.has(fileName)) return sessionUploadCache.get(fileName);
+    try {
+        const blob = await uploadedFileStore('readonly', function(store) { return store.get(fileName); });
+        if (blob) return new File([blob], fileName, { type: blob.type });
+    } catch (_) {}
+    // Migrate uploads saved by earlier versions when they are reopened.
+    try {
+        const text = localStorage.getItem('mipviz_file:' + fileName);
+        if (text !== null) return new File([text], fileName, { type: 'text/plain' });
+    } catch (_) {}
+    return null;
 }
 
 function removeRecent(name) {
@@ -1092,42 +1147,19 @@ function removeRecent(name) {
     var removed = recents.find(r => r.name === name);
     recents = recents.filter(r => r.name !== name);
     if (removed && removed.source === 'upload' && removed.fileName) {
-        localStorage.removeItem('mipviz_file:' + removed.fileName);
+        deleteCachedUpload(removed.fileName);
     }
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+    try { localStorage.setItem(RECENTS_KEY, JSON.stringify(recents)); } catch (_) {}
     renderRecents();
 }
 
 async function loadRecentUpload(entry) {
-    var text = localStorage.getItem('mipviz_file:' + entry.fileName);
-    if (!text) {
-        removeRecent(entry.name);
+    const file = await getCachedUpload(entry.fileName);
+    if (!file) {
+        showToast('This uploaded file is no longer stored in this browser. Upload it again to reopen it.', 5000);
         return;
     }
-    setStatus('Loading ' + entry.name + '…', 'loading');
-    uploadSection.classList.add('hidden');
-    heroSection.classList.add('hidden');
-    try {
-        var file = new File([text], entry.fileName, { type: 'text/plain' });
-        modelData = await API.parseModel(file);
-        currentUploadFile = file;
-        currentInstanceName = null;
-        originalModelData = null;
-        isPresolved = false;
-        resetPlaygroundState();
-        resetConstraintFilters();
-        presolveBtn.textContent = 'Presolve';
-        presolveBtn.classList.remove('active');
-        downloadBtn.href = URL.createObjectURL(file);
-        downloadBtn.setAttribute('download', entry.fileName);
-        downloadBtn.classList.remove('hidden');
-        addRecent(entry.name, 'upload', entry.fileName);
-        showResults();
-    } catch (err) {
-        setStatus('Error: ' + err.message, 'error');
-        uploadSection.classList.remove('hidden');
-        heroSection.classList.remove('hidden');
-    }
+    await uploadFile(file);
 }
 
 function renderRecents() {
@@ -1974,7 +2006,7 @@ async function uploadFile(file) {
         // Read text for caching (before parseModel consumes the file)
         var buffer = await file.arrayBuffer();
         var text;
-        if (file.name.endsWith('.gz')) {
+        if (file.name.toLowerCase().endsWith('.gz')) {
             var ds = new DecompressionStream('gzip');
             var stream = new Blob([buffer]).stream().pipeThrough(ds);
             text = await new Response(stream).text();
@@ -1982,8 +2014,8 @@ async function uploadFile(file) {
             text = new TextDecoder().decode(buffer);
         }
         // Reconstruct file for parsing (original may be .gz, pass decompressed as .mps)
-        var parseFile = file.name.endsWith('.gz')
-            ? new File([text], file.name.replace(/\.gz$/, ''), { type: 'text/plain' })
+        var parseFile = file.name.toLowerCase().endsWith('.gz')
+            ? new File([text], file.name.replace(/\.gz$/i, ''), { type: 'text/plain' })
             : new File([text], file.name, { type: 'text/plain' });
         modelData = await API.parseModel(parseFile);
         currentUploadFile = parseFile;
@@ -2000,9 +2032,16 @@ async function uploadFile(file) {
         var benchmarkBtn2 = document.getElementById('benchmark-btn');
         if (benchmarkBtn2) benchmarkBtn2.classList.add('hidden');
         // Cache the decompressed text for recents
-        cacheUploadedFile(parseFile, text);
+        const cached = await cacheUploadedFile(parseFile);
         addRecent(modelData.name, 'upload', parseFile.name);
-        showResults();
+        history.replaceState(null, '', location.pathname + location.search);
+        document.title = modelData.name + ' — mipviz';
+        ['matrix-btn', 'conflict-btn'].forEach(function(id) {
+            const button = document.getElementById(id);
+            if (button) button.classList.add('hidden');
+        });
+        await showResults();
+        if (!cached) showToast('Saved for this session only. Browser storage could not save this upload.', 5000);
     } catch (err) {
         setStatus('Error: ' + err.message, 'error');
     }
@@ -2029,14 +2068,7 @@ function showResults() {
     uploadStatus.classList.add('hidden');
     resultsSection.classList.remove('hidden');
 
-    activeVarFilter = new Set();
-    varFilterOp = 'and';
-    activeComponentFilter = null;
-    filterGroups = [];
-    negatedFilterIds.clear();
-    topLevelOp = 'and';
-    selectedGroupIds = new Set();
-    selectedChipIds = new Set();
+    resetConstraintFilters();
     lpSolution = null;
     updateFractionalFilter();
     solveLpBtn.textContent = 'Solve LP';
@@ -3555,6 +3587,10 @@ function resetConstraintFilters() {
     resetFractionalFilter();
     activeTypeFilter.clear();
     activeVarFilter.clear();
+    typeFilterOp = 'or';
+    varFilterOp = 'and';
+    filteredConIndices = null;
+    filteredVarIndices = null;
     activeConNameFilter = '';
     activeVarNameFilter = '';
     activeNzFilterValue = null;
@@ -3574,6 +3610,13 @@ function resetConstraintFilters() {
     if (cnzo) cnzo.value = '<=';
     const vnf = document.getElementById('var-name-filter');
     if (vnf) vnf.value = '';
+    ['component-filter-banner', 'constraint-var-filter-banner'].forEach(function(id) {
+        const banner = document.getElementById(id);
+        if (banner) banner.classList.add('hidden');
+    });
+    document.querySelectorAll('.type-tag.active').forEach(function(tag) { tag.classList.remove('active'); });
+    document.querySelectorAll('.var-highlight-persist').forEach(function(v) { v.classList.remove('var-highlight-persist'); });
+    updateFilterPill();
 }
 
 // Pick the canonical-direction bound side for a row: `upper` for ≤ / equality,
