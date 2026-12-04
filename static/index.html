@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/shepherd.js@11.2.0/dist/css/shepherd.css"/>
-    <link rel="stylesheet" href="./style.css?v=89">
+    <link rel="stylesheet" href="./style.css?v=90">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -210,10 +210,6 @@
             <details class="collapsible">
                 <summary class="section-header"><h3>Constraints</h3><span id="constraints-count" class="constraints-count"></span><span class="chevron"></span></summary>
                 <div class="constraints-filter-bar">
-                    <label class="con-nz-filter" title="Requires a solution. Show constraints containing any variable with a noninteger value (tolerance 1e-6), including continuous variables.">
-                        <input type="checkbox" id="con-fractional-filter" disabled>
-                        Fractional value
-                    </label>
                     <input type="text" id="con-name-filter" class="nav-search name-filter-input" placeholder="Filter by name…">
                     <label class="con-nz-filter" title="Show only constraints whose nonzero count satisfies the bound">
                         <span class="con-nz-label">nz</span>
@@ -223,6 +219,10 @@
                             <option value=">=">&ge;</option>
                         </select>
                         <input type="number" id="con-nz-filter" class="nav-search con-nz-input" placeholder="any" min="0" step="1">
+                    </label>
+                    <label class="con-fractional-filter" title="Requires a solution. Show constraints containing any variable with a noninteger value (tolerance 1e-6), including continuous variables.">
+                        <input type="checkbox" id="con-fractional-filter" disabled>
+                        <span>Fractional value</span>
                     </label>
                 </div>
                 <div class="constraints-toolbar">
@@ -273,7 +273,7 @@
     <script src="./api.js?v=5"></script>
     <script src="./marked.min.js"></script>
     <script src="./nav-search.js?v=2"></script>
-    <script src="./app.js?v=79"></script>
+    <script src="./app.js?v=80"></script>
     <script src="./dirpicker.js?v=1"></script>
     <script src="./lagrangian.js?v=7"></script>
     <script src="https://cdn.jsdelivr.net/npm/shepherd.js@11.2.0/dist/js/shepherd.min.js"></script>

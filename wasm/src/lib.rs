@@ -478,6 +478,16 @@ pub extern "C" fn mipviz_solve_mip(
             std::ptr::null_mut(),
         );
 
+        let mut primal_status = 0;
+        let info = CString::new("primal_solution_status").unwrap();
+        let info_status = Highs_getIntInfoValue(highs, info.as_ptr(), &mut primal_status);
+        let has_solution = info_status == 0 && primal_status == kHighsSolutionStatusFeasible;
+        let col_names: Vec<String> = (0..num_cols).map(|i| {
+            let mut name = vec![0u8; kHighsMaximumStringLength as usize];
+            Highs_getColName(highs, i as _, name.as_mut_ptr() as *mut std::os::raw::c_char);
+            std::ffi::CStr::from_ptr(name.as_ptr() as *const std::os::raw::c_char)
+                .to_string_lossy().into_owned()
+        }).collect();
         Highs_destroy(highs);
 
         let status_str = match model_status {
@@ -494,10 +504,13 @@ pub extern "C" fn mipviz_solve_mip(
         let resp = serde_json::json!({
             "status": status_str,
             "objective_value": obj,
-            "col_values": col_values,
+            "col_values": if has_solution { col_values } else { Vec::new() },
+            "col_names": col_names,
+            "has_solution": has_solution,
         });
         set_result(resp.to_string());
-        status
+        // HiGHS warnings (for example a time limit) still have a valid result.
+        if status < 0 { 1 } else { 0 }
     }
 }
 
@@ -772,8 +785,13 @@ pub extern "C" fn mipviz_solve_mip_scip(
         let col_values: Vec<f64> = if !best_sol.is_null() {
             vars.iter().map(|&var| scip_sys::SCIPgetSolVal(scip, best_sol, var)).collect()
         } else {
-            vec![0.0; num_vars]
+            Vec::new()
         };
+
+        let has_solution = !best_sol.is_null();
+        let col_names: Vec<String> = vars.iter().map(|&var| {
+            std::ffi::CStr::from_ptr(scip_sys::SCIPvarGetName(var)).to_string_lossy().into_owned()
+        }).collect();
 
         // Flush any remaining log buffer
         {
@@ -799,6 +817,8 @@ pub extern "C" fn mipviz_solve_mip_scip(
             "status": status_str,
             "objective_value": obj,
             "col_values": col_values,
+            "col_names": col_names,
+            "has_solution": has_solution,
             "stats": stats_text,
         });
         set_result(resp.to_string());

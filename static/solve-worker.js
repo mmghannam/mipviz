@@ -18,7 +18,8 @@ onmessage = function(e) {
     const { fileBytes, fileName, solver, params } = e.data;
 
     // Write file to Emscripten FS
-    const path = '/tmp/solve.mps';
+    const name = fileName.toLowerCase().replace(/\.gz$/, '');
+    const path = name.endsWith('.mps') ? '/tmp/solve.mps' : '/tmp/solve.lp';
     Module.FS.writeFile(path, new Uint8Array(fileBytes));
 
     // Allocate path
@@ -45,5 +46,9 @@ onmessage = function(e) {
     let result = {};
     try { result = JSON.parse(resultStr); } catch (_) {}
 
-    postMessage({ type: 'done', status, result });
+    if (status !== 0 || result.error) {
+        postMessage({ type: 'error', message: result.error || 'Solver failed (code ' + status + ')' });
+    } else {
+        postMessage({ type: 'done', status, result });
+    }
 };

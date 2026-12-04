@@ -1172,9 +1172,11 @@ renderRecents();
 // --- Solve MIP with modal log ---
 let solveWorker = null;
 let mipSolution = null;
+let mipSolutionFile = null;
 
 function doSolveMip() {
     var solver = currentSolver;
+    const solveFile = currentUploadFile;
     if (!currentUploadFile) { showToast('No model file loaded'); return; }
 
     const modal = document.getElementById('solve-modal');
@@ -1194,26 +1196,29 @@ function doSolveMip() {
     document.querySelectorAll('.solve-tab').forEach(function(t) { t.classList.toggle('active', t.dataset.tab === 'log'); });
     modal.classList.remove('hidden');
     mipSolution = null;
+    mipSolutionFile = solveFile;
+    applyBtn.disabled = true;
+    applyBtn.textContent = isPresolved ? 'Apply solution to original model' : 'Apply solution';
 
     // Terminate previous worker if any
     if (solveWorker) solveWorker.terminate();
 
-    solveWorker = new Worker('./solve-worker.js?v=2');
+    solveWorker = new Worker('./solve-worker.js?v=3');
 
     solveWorker.onmessage = function(e) {
         const msg = e.data;
         if (msg.type === 'ready') {
             // Worker loaded, send the file
             var params = loadSolverParams(solver);
-            currentUploadFile.arrayBuffer().then(function(buffer) {
+            solveFile.arrayBuffer().then(function(buffer) {
                 // Decompress if needed
-                if (currentUploadFile.name.endsWith('.gz')) {
+                if (solveFile.name.toLowerCase().endsWith('.gz')) {
                     const ds = new DecompressionStream('gzip');
                     new Response(new Blob([buffer]).stream().pipeThrough(ds)).arrayBuffer().then(function(decompressed) {
-                        solveWorker.postMessage({ type: 'solve', fileBytes: decompressed, fileName: currentUploadFile.name, solver: solver, params: params });
+                        solveWorker.postMessage({ type: 'solve', fileBytes: decompressed, fileName: solveFile.name, solver: solver, params: params });
                     });
                 } else {
-                    solveWorker.postMessage({ type: 'solve', fileBytes: buffer, fileName: currentUploadFile.name, solver: solver, params: params });
+                    solveWorker.postMessage({ type: 'solve', fileBytes: buffer, fileName: solveFile.name, solver: solver, params: params });
                 }
             });
         } else if (msg.type === 'log') {
@@ -1221,6 +1226,7 @@ function doSolveMip() {
             log.scrollTop = log.scrollHeight;
         } else if (msg.type === 'done') {
             mipSolution = msg.result;
+            applyBtn.disabled = mipSolution.has_solution !== true;
             title.textContent = 'Solve Complete';
             footer.classList.remove('hidden');
             var obj = mipSolution.objective_value != null ? formatNum(mipSolution.objective_value) : '?';
@@ -1239,6 +1245,9 @@ function doSolveMip() {
         } else if (msg.type === 'error') {
             log.textContent += '\nError: ' + msg.message + '\n';
             title.textContent = 'Solve Failed';
+            applyBtn.disabled = true;
+            solveWorker.terminate();
+            solveWorker = null;
         }
     };
 }
@@ -1260,14 +1269,59 @@ document.getElementById('solve-modal-close').addEventListener('click', function(
     if (solveWorker) { solveWorker.terminate(); solveWorker = null; }
 });
 
+// Solver column order can differ from the parser's order (especially across solvers).
+function mapMipSolution(result, model) {
+    if (!result || result.has_solution !== true || !Array.isArray(result.col_values) ||
+        !Array.isArray(result.col_names) || result.col_names.length !== result.col_values.length) {
+        throw new Error('No feasible solution is available');
+    }
+    const values = new Map();
+    result.col_names.forEach(function(name, i) {
+        if (values.has(name) || !Number.isFinite(result.col_values[i])) {
+            throw new Error('Invalid or ambiguous solution variables');
+        }
+        values.set(name, result.col_values[i]);
+    });
+    const names = new Set(model.variables.map(function(v) { return v.name; }));
+    if (names.size !== model.variables.length || names.size !== values.size) {
+        throw new Error('Solution does not match the loaded model');
+    }
+    const colValues = model.variables.map(function(v) {
+        if (!values.has(v.name)) throw new Error('Solution is missing variable ' + v.name);
+        return values.get(v.name);
+    });
+    return Object.assign({}, result, { col_values: colValues });
+}
+
 document.getElementById('solve-modal-apply').addEventListener('click', function() {
-    if (!mipSolution || !mipSolution.col_values) return;
-    // Apply as LP solution to show values on variables
-    lpSolution = mipSolution;
+    if (mipSolutionFile !== currentUploadFile) {
+        showToast('This solution belongs to a different model');
+        return;
+    }
+    let solution;
+    try {
+        solution = mapMipSolution(mipSolution, isPresolved ? originalModelData : modelData);
+    } catch (err) {
+        showToast(err.message);
+        return;
+    }
+    if (isPresolved) {
+        // MIP solves use the original file. Display that same model before applying values.
+        modelData = originalModelData;
+        originalModelData = null;
+        isPresolved = false;
+        resetPlaygroundState();
+        resetConstraintFilters();
+        presolveBtn.textContent = 'Presolve';
+        presolveBtn.classList.remove('active');
+        showResults();
+    }
+    lpSolution = solution;
     document.getElementById('solve-modal').classList.add('hidden');
-    solveLpBtn.textContent = 'Hide MIP (obj: ' + formatNum(mipSolution.objective_value) + ')';
+    solveLpBtn.textContent = 'Hide MIP (obj: ' + formatNum(solution.objective_value) + ')';
     solveLpBtn.classList.add('active');
     refreshLpDependentViews();
+    if (typeof renderAggPanel === 'function') renderAggPanel();
 });
 
 // --- Solve visible constraints ---
