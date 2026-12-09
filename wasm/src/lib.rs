@@ -1093,6 +1093,19 @@ pub extern "C" fn mipviz_get_root_cuts_scip(
     0
 }
 
+// --- Explore the displayed relaxation's SCIP simplex basis ---
+#[unsafe(no_mangle)]
+pub extern "C" fn mipviz_explore_tableau(ptr: *const u8, len: usize) -> i32 {
+    let input = unsafe { read_str(ptr, len) };
+    let result = serde_json::from_str::<mipviz::tableau::Request>(input)
+        .map_err(|e| format!("Invalid tableau request: {e}"))
+        .and_then(mipviz::tableau::explore);
+    match result {
+        Ok(value) => { set_result(value.to_string()); 0 }
+        Err(error) => { set_error(error); 1 }
+    }
+}
+
 // --- Solve root LP (HiGHS via Emscripten FS) ---
 
 /// Solve the LP relaxation. File must be on Emscripten FS.

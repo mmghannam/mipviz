@@ -5544,3 +5544,86 @@ body.con-marquee-active * {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
 }
+
+/* Original rows use names and original bounds, independent of presolved indices. */
+.constraint-row:has(.constraint-original-detail:not([hidden])) { flex-wrap: wrap; }
+.constraint-original-detail {
+    flex-basis: 100%;
+    padding: 8px 12px;
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.constraint-tags-toggle:disabled { opacity: 0.4; cursor: default; }
+
+.variable-row:has(.variable-original-detail:not([hidden])) { flex-wrap: wrap; }
+.variable-original-detail {
+    flex-basis: 100%;
+    padding: 8px 12px;
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+.variable-original-toggle { margin-left: 8px; }
+.variable-label-area:has(.variable-original-toggle) { width: auto; min-width: 220px; }
+
+.constraint-original-detail, .variable-original-detail { white-space: normal; cursor: default; }
+.presolve-diff-heading { font-size: 11px; margin-bottom: 10px; color: var(--text-secondary); }
+.presolve-diff-legend { display: inline-flex; gap: 12px; margin-left: 20px; font-size: 10px; }
+.constraint-original-detail del, .variable-original-detail del {
+    color: #b83e49; background: rgba(220, 65, 80, 0.13); text-decoration: line-through; border-radius: 3px; padding: 1px 3px;
+}
+.constraint-original-detail ins, .variable-original-detail ins {
+    color: #23804d; background: rgba(45, 170, 95, 0.14); text-decoration: underline; border-radius: 3px; padding: 1px 3px;
+}
+.presolve-diff-line { display: grid; grid-template-columns: 105px minmax(0, 1fr); gap: 10px; padding: 5px 0; line-height: 1.8; }
+.presolve-diff-label { color: var(--text-muted); font-size: 11px; }
+.presolve-diff-table { border-collapse: collapse; font-size: 11px; }
+.presolve-diff-table th, .presolve-diff-table td { text-align: left; padding: 5px 20px 5px 0; }
+.presolve-diff-table th { color: var(--text-muted); font-weight: normal; }
+@media (prefers-color-scheme: dark) {
+    .constraint-original-detail del, .variable-original-detail del { color: #ff9aab; }
+    .constraint-original-detail ins, .variable-original-detail ins { color: #80dbab; }
+}
+
+/* Simplex tableau explorer */
+.tableau-help { color: var(--text-muted); font-size: .85rem; line-height: 1.5; }
+#tableau-status { font-size: .85rem; line-height: 1.5; }
+#tableau-browser > label { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+#tableau-rows { max-width: 100%; padding: .4rem; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border); border-radius: 4px; }
+#tableau-detail h4 { margin: 1rem 0 .5rem; }
+.tableau-scroll { overflow-x: auto; max-height: 360px; }
+.tableau-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.tableau-table th, .tableau-table td { text-align: left; padding: .45rem .7rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.tableau-table th { position: sticky; top: 0; background: var(--bg-raised); }
+#tableau-section .constraints-toolbar { flex-wrap: wrap; align-items: center; }
+#tableau-section .constraints-toolbar label { min-width: 0; }
+/* Tableau rows share constraint expressions and their variable interactions. */
+.tableau-expression-row { cursor: default; flex-wrap: wrap; animation: none; }
+.tableau-expression-row > .constraint-expr { min-width: 0; overflow-wrap: anywhere; }
+.tableau-source-row { flex-wrap: wrap; cursor: default; animation: none; }
+.tableau-source-weight { min-width: 3rem; text-align: right; }
+#tableau-detail .tableau-source { min-width: 0; background: none; border: 0; padding: 0; font: inherit; color: var(--text-secondary); cursor: pointer; }
+#tableau-detail .tableau-source:hover { color: var(--accent); text-decoration: underline; }
+.tableau-activity { display: inline-block; vertical-align: baseline; max-width: 100%; }
+.tableau-activity > summary { cursor: pointer; display: inline; border-bottom: 1px dashed currentColor; }
+.tableau-activity > summary::before { content: '▸ '; font-size: .85em; }
+.tableau-activity[open] > summary::before { content: '▾ '; }
+.tableau-activity-expansion { display: flex; flex-wrap: wrap; align-items: baseline; gap: .75rem; padding: .5rem; margin: .25rem 0; border-left: 2px solid var(--border); background: var(--bg-raised); }
+.tableau-definitions { padding: .5rem 0 .5rem 80px; line-height: 1.8; }
+.tableau-basis-detail { margin: 1rem 0; }
+.tableau-basis-detail > summary { cursor: pointer; color: var(--text-secondary); font-size: .85rem; }
+.tableau-connected { background: var(--accent-dim) !important; color: var(--accent) !important; }
+@media (max-width: 600px) { .tableau-definitions { padding-left: 0; } }
+.tableau-aggregation-source { cursor: pointer; }
+.tableau-aggregation-source:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.tableau-basis-detail > summary::before { content: '▸ '; }
+.tableau-basis-detail[open] > summary::before { content: '▾ '; }
+
+/* Tableau GMI workspace */
+#tableau-gmi:not(:empty) { border-top: 1px solid var(--border); margin-top: 1.5rem; padding-top: 1rem; }
+.tableau-gmi-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
+.gmi-weight { width: 5rem; padding: .3rem; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border); }
+#tableau-gmi .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1rem 0; }
+#gmi-result { overflow-wrap: anywhere; }

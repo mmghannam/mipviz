@@ -1,4 +1,5 @@
 pub mod model;
+pub mod tableau;
 
 use model::{
     Clique, CliqueEntry, CliqueResponse, CliqueVariable, CliquesImplicationsResponse, Constraint,
@@ -131,6 +132,8 @@ fn build_model_response(
         variables,
         constraints,
         parse_time_ms: None,
+        original_constraint_names: None,
+        original_variable_names: None,
     }
 }
 
@@ -410,6 +413,20 @@ pub fn extract_presolved_model_data_scip_with_export(
         let mut var_ptr_to_idx: std::collections::HashMap<*mut scip_sys::SCIP_VAR, usize> =
             std::collections::HashMap::with_capacity(num_vars);
 
+        let mut original_var_names = std::collections::HashMap::new();
+        let orig_vars = scip_sys::SCIPgetOrigVars(scip);
+        for i in 0..scip_sys::SCIPgetNOrigVars(scip) as usize {
+            let orig = *orig_vars.add(i);
+            let mut transformed = std::ptr::null_mut();
+            let ret = scip_sys::SCIPgetTransformedVar(scip, orig, &mut transformed);
+            if ret == scip_sys::SCIP_Retcode_SCIP_OKAY && !transformed.is_null() {
+                original_var_names.insert(transformed,
+                    CStr::from_ptr(scip_sys::SCIPvarGetName(orig)).to_string_lossy().into_owned());
+            }
+        }
+        let original_variable_names = scip_vars.iter()
+            .map(|var| original_var_names.get(var).cloned()).collect();
+
         let mut variables = Vec::with_capacity(num_vars);
         for (i, &var) in scip_vars.iter().enumerate() {
             var_ptr_to_idx.insert(var, i);
@@ -437,6 +454,21 @@ pub fn extract_presolved_model_data_scip_with_export(
                 obj,
             });
         }
+
+        // Query actual SCIP links; names alone are not evidence of provenance.
+        let mut original_names = std::collections::HashMap::new();
+        let orig_ptr = scip_sys::SCIPgetOrigConss(scip);
+        for i in 0..scip_sys::SCIPgetNOrigConss(scip) as usize {
+            let orig = *orig_ptr.add(i);
+            let mut transformed = std::ptr::null_mut();
+            let ret = scip_sys::SCIPgetTransformedCons(scip, orig, &mut transformed);
+            if ret == scip_sys::SCIP_Retcode_SCIP_OKAY && !transformed.is_null() {
+                let name = CStr::from_ptr(scip_sys::SCIPconsGetName(orig))
+                    .to_string_lossy().into_owned();
+                original_names.insert(transformed, name);
+            }
+        }
+        let mut original_constraint_names = Vec::new();
 
         let scip_conss = std::slice::from_raw_parts(conss_ptr, num_conss);
         let mut constraints = Vec::new();
@@ -491,6 +523,7 @@ pub fn extract_presolved_model_data_scip_with_export(
                 }
             }
 
+            original_constraint_names.push(original_names.get(&cons).cloned());
             num_nz += terms.len();
             constraints.push(Constraint {
                 name: cons_name,
@@ -518,9 +551,12 @@ pub fn extract_presolved_model_data_scip_with_export(
 
         let model_name = format!("{} (presolved by SCIP)", strip_mps_suffix(original_name));
 
-        Ok(build_model_response(
+        let mut response = build_model_response(
             variables, constraints, num_nz, obj_sense, obj_offset, model_name,
-        ))
+        );
+        response.original_constraint_names = Some(original_constraint_names);
+        response.original_variable_names = Some(original_variable_names);
+        Ok(response)
     }
 }
 
@@ -1185,6 +1221,14 @@ pub fn extract_reductions_cub(path: &str) -> Result<ReductionsResponse, String> 
                 value: 0.0,
                 source: "cub".to_string(),
                 description: format!("row {row} dropped (redundant or substituted)"),
+            },
+            Transform::Coordinate { col, scale, offset } => PresolveReductionItem {
+                reduction_type: "Coordinate".to_string(),
+                col: *col as i32,
+                row: -1,
+                value: *scale,
+                source: "cub".to_string(),
+                description: format!("col {col} restored as {scale} · reduced col {col} + {offset}"),
             },
             Transform::FixedCol { col, value } => PresolveReductionItem {
                 reduction_type: "FixedCol".to_string(),

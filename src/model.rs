@@ -10,6 +10,11 @@ pub struct ModelResponse {
     pub constraints: Vec<Constraint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parse_time_ms: Option<u64>,
+    /// Original constraint names linked by SCIP, aligned with constraints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_constraint_names: Option<Vec<Option<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_variable_names: Option<Vec<Option<String>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

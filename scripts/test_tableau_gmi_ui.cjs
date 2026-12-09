@@ -1,0 +1,41 @@
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const root=process.env.MIPVIZ_ROOT || path.resolve(__dirname,'..');
+const {chromium}=require(path.join(root,'node_modules/playwright'));
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ const page=await browser.newPage({viewport:{width:1280,height:1000}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ try {
+ await page.goto(process.env.MIPVIZ_URL || 'http://127.0.0.1:8765');
+ await page.locator('#file-input').setInputFiles({name:'gmi.lp',mimeType:'text/plain',buffer:Buffer.from('Maximize\n obj: x + y\nSubject To\n a: 2 x + y <= 4\n b: x + 2 y <= 4\nBounds\n 0 <= x <= 5\n 0 <= y <= 5\nGenerals\n x y\nEnd\n')});
+ await page.waitForFunction(()=>typeof modelData!=='undefined' && modelData?.variables.length===2);
+ await page.locator('#solve-lp-btn').click();await page.waitForFunction(()=>lpSolution?.is_lp);
+ await page.locator('#tableau-section > summary').click();await page.locator('#tableau-solve').click();await page.waitForSelector('#tableau-gmi-add');
+ await page.locator('#tableau-gmi-add').click();
+ assert.match(await page.locator('#gmi-result').innerText(),/Violation at tableau LP: 1/);
+ const first=await page.locator('#tableau-rows').inputValue();
+ const second=await page.locator('#tableau-rows option').evaluateAll((opts,first)=>opts.map(o=>o.value).find(v=>v!==first),first);
+ await page.locator('#tableau-rows').selectOption(second);
+ await page.waitForFunction(row=>tableauDetail.querySelector('#tableau-gmi-add') && tableauSnapshot.selected===Number(row),second);
+ await page.locator('#tableau-gmi-add').click();assert.equal(await page.locator('.gmi-weight').count(),2);
+ await page.locator('.gmi-weight').last().fill('-1');assert.match(await page.locator('#gmi-result').innerText(),/integral/);
+ await page.locator('.gmi-weight').last().fill('0.5');assert.match(await page.locator('#gmi-result').innerText(),/weights must be integers/);
+ await page.locator('.gmi-weight').last().fill('1');await page.locator('#gmi-strengthen').uncheck();assert.match(await page.locator('#gmi-result').innerText(),/Intersection cut/);
+ await page.locator('#gmi-strengthen').check();await page.locator('#gmi-save').click();
+ const saved=await page.evaluate(()=>Array.from(savedInequalities.values()).find(r=>r.name.startsWith('gmi_')));
+ assert.equal(saved.tableauProvenance.length,2);
+ let points=0;for(let x=0;x<=5;x++)for(let y=0;y<=5;y++)if(2*x+y<=4&&x+2*y<=4){assert.ok(saved.terms.reduce((s,t)=>s+t.coeff*[x,y][t.var_index],0)>=saved.lower-1e-8);points++;}assert.ok(points>0);
+ await page.locator('#tableau-gmi').scrollIntoViewIfNeeded();
+ await page.screenshot({path:'/tmp/mipviz-gmi-ui.png'});
+ await page.setViewportSize({width:390,height:844});
+ assert.ok(await page.locator('#tableau-gmi').evaluate(el=>el.getBoundingClientRect().right<=window.innerWidth+1));
+ await page.locator('#tableau-gmi').scrollIntoViewIfNeeded();
+ await page.screenshot({path:'/tmp/mipviz-gmi-mobile.png'});
+ await page.locator('.gmi-remove').first().click();assert.equal(await page.locator('.gmi-weight').count(),1);
+ await page.locator('#gmi-clear').click();assert.equal(await page.locator('.gmi-weight').count(),0);
+ await page.evaluate(()=>resetPlaygroundState());assert.equal(await page.evaluate(()=>tableauGmiRows.size),0);
+ assert.deepEqual(errors,[]);
+ console.log('GMI UI: row selection, weights, validation, strengthening toggle, saved-cut validity, narrow layout, remove/clear and model reset passed');
+ } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

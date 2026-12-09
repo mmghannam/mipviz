@@ -1394,7 +1394,8 @@ document.getElementById('solve-visible-btn').addEventListener('click', async fun
     btn.disabled = true;
     try {
         var result = await API.solveConstraintSubset(currentUploadFile, visible, true, getActiveSolverParams());
-        lpSolution = result;
+        if (typeof resetTableau === 'function') resetTableau();
+        lpSolution = {...result, is_lp: true};
         solveLpBtn.textContent = 'Hide LP (obj: ' + formatNum(result.objective_value) + ', ' + visible.length + ' cons)';
         solveLpBtn.classList.add('active');
         refreshLpDependentViews();
@@ -1423,7 +1424,9 @@ solveLpBtn.addEventListener('click', async () => {
     solveLpBtn.textContent = 'Solving…';
     solveLpBtn.disabled = true;
     try {
-        lpSolution = await API.solveRootLp(currentUploadFile, isPresolved, currentSolver, getActiveSolverParams());
+        const result = await API.solveRootLp(currentUploadFile, isPresolved, currentSolver, getActiveSolverParams());
+        if (typeof resetTableau === 'function') resetTableau();
+        lpSolution = {...result, is_lp: true};
         solveLpBtn.textContent = 'Hide LP (obj: ' + formatNum(lpSolution.objective_value) + ')';
         solveLpBtn.classList.add('active');
         refreshLpDependentViews();
@@ -2134,6 +2137,7 @@ function showResults() {
 
     resetConstraintFilters();
     lpSolution = null;
+    if (typeof updateTableauVisibility === 'function') updateTableauVisibility();
     updateFractionalFilter();
     solveLpBtn.textContent = 'Solve LP';
     solveLpBtn.classList.remove('active');
@@ -2701,6 +2705,7 @@ function varTipLpAttr(i) {
 }
 
 function refreshLpDependentViews() {
+    if (typeof updateTableauVisibility === 'function') updateTableauVisibility();
     updateFractionalFilter();
     if (!modelData) return;
     updateFilterPill();
@@ -2999,6 +3004,46 @@ function varBarParams(v) {
     return { loFinite: loFinite, hiFinite: hiFinite, lo: lo, hi: hi, loLabel: loLabel, hiLabel: hiLabel, barH: barH };
 }
 
+const originalVariableLookups = new WeakMap();
+function appendOriginalVariable(row, idx) {
+    if (!isPresolved || !originalModelData) return;
+    let lookup = originalVariableLookups.get(originalModelData);
+    if (!lookup) {
+        lookup = new Map();
+        for (const v of originalModelData.variables) {
+            if (lookup.has(v.name)) lookup.set(v.name, null);
+            else lookup.set(v.name, v);
+        }
+        originalVariableLookups.set(originalModelData, lookup);
+    }
+    const linkedName = modelData.original_variable_names?.[idx];
+    const original = lookup.get(linkedName ?? modelData.variables[idx].name);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'constraint-tags-toggle variable-original-toggle';
+    button.textContent = original && linkedName == null ? 'diff (same name)' : 'diff';
+    button.disabled = !original;
+    button.title = original ? (linkedName == null ?
+        'Same unique name; no verified solver link' : 'Show original variable before presolve') :
+        'Original variable unavailable';
+    button.setAttribute('aria-expanded', 'false');
+    const label = row.querySelector('.variable-label-area');
+    (label || row).appendChild(button);
+    if (!original) return;
+    const detail = document.createElement('div');
+    detail.className = 'variable-original-detail';
+    detail.id = 'variable-original-' + idx;
+    detail.hidden = true;
+    button.setAttribute('aria-controls', detail.id);
+    detail.innerHTML = variableDiffHtml(original, modelData.variables[idx], linkedName != null);
+    button.addEventListener('click', function(e) {
+        e.stopPropagation();
+        detail.hidden = !detail.hidden;
+        button.setAttribute('aria-expanded', String(!detail.hidden));
+    });
+    row.appendChild(detail);
+}
+
 function renderMoreVariables() {
     if (varsCompressed && compressedGroups) {
         renderMoreVariablesCompressed();
@@ -3057,6 +3102,7 @@ function renderMoreVariables() {
                 (Math.abs(v.obj) > 1e-10 ? '<span class="variable-obj">' + formatNum(v.obj) + '</span>' : '');
         }
 
+        appendOriginalVariable(row, i);
         fragment.appendChild(row);
     }
     variablesList.appendChild(fragment);
@@ -3109,6 +3155,7 @@ function renderMoreVariablesCompressed() {
             buildVarBarHtml(v, varClass, bp.barH, bp.loFinite, bp.hiFinite, bp.lo, bp.hi, bp.loLabel, bp.hiLabel, '') +
             (Math.abs(g.obj) > 1e-10 ? '<span class="variable-obj">' + formatNum(g.obj) + '</span>' : '');
 
+        if (ids.length === 1) appendOriginalVariable(row, ids[0]);
         wrapper.appendChild(row);
 
         // Expandable children container (hidden by default)
@@ -3156,6 +3203,7 @@ function renderMoreVariablesCompressed() {
                                     buildVarBarHtml(cv, cClass, cbp.barH, cbp.loFinite, cbp.hiFinite, cbp.lo, cbp.hi, cbp.loLabel, cbp.hiLabel, cMarker) +
                                     cLpVal +
                                     (Math.abs(cv.obj) > 1e-10 ? '<span class="variable-obj">' + formatNum(cv.obj) + '</span>' : '');
+                                appendOriginalVariable(cRow, idx);
                                 frag.appendChild(cRow);
                             }
                             childrenEl.appendChild(frag);
@@ -3253,6 +3301,94 @@ function maybeCollapseBound(row, retried) {
     if (h <= lineHeight * 1.6) {
         expr.classList.remove('constraint-expr-split');
     }
+}
+
+// Keep original-space indices out of the presolved row's variable interactions.
+const originalConstraintLookups = new WeakMap();
+function linkedOriginalConstraint(idx) {
+    if (!isPresolved || !originalModelData || !modelData.original_constraint_names) return null;
+    let lookup = originalConstraintLookups.get(originalModelData);
+    if (!lookup) {
+        lookup = new Map();
+        for (const c of originalModelData.constraints) {
+            // Duplicate names cannot identify an original row unambiguously.
+            if (lookup.has(c.name)) lookup.set(c.name, null);
+            else lookup.set(c.name, c);
+        }
+        originalConstraintLookups.set(originalModelData, lookup);
+    }
+    const linkedName = modelData.original_constraint_names[idx];
+    const name = linkedName == null ? modelData.constraints[idx]?.name : linkedName;
+    return lookup.get(name) || null;
+}
+
+function diffHeading(verified) {
+    return '<div class="presolve-diff-heading">Original → Presolved' +
+        (verified ? '' : ' · same-name match, link unverified') +
+        '<span class="presolve-diff-legend"><del>removed / previous</del> <ins>added / current</ins></span></div>';
+}
+
+function diffBound(value, lower) {
+    return value == null || (lower ? value < -INF_THRESHOLD : value > INF_THRESHOLD)
+        ? (lower ? '−∞' : '∞') : formatNum(value);
+}
+
+function variableDiffHtml(original, current, verified) {
+    const properties = [
+        ['Name', original.name, current.name],
+        ['Lower bound', diffBound(original.lower, true), diffBound(current.lower, true)],
+        ['Upper bound', diffBound(original.upper, false), diffBound(current.upper, false)],
+        ['Type', original.var_type, current.var_type],
+        ['Objective coefficient', formatNum(original.obj), formatNum(current.obj)]
+    ];
+    return diffHeading(verified) + '<table class="presolve-diff-table"><thead><tr>' +
+        '<th>Property</th><th>Original</th><th>Presolved</th></tr></thead><tbody>' +
+        properties.map(([label, before, after]) => {
+            const changed = before !== after;
+            return '<tr><th>' + label + '</th><td>' + (changed ? '<del>' : '') + escapeHtml(before) +
+                (changed ? '</del>' : '') + '</td><td>' + (changed ? '<ins>' : '') + escapeHtml(after) +
+                (changed ? '</ins>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+}
+
+function constraintDiffHtml(original, current, verified) {
+    // Compare terms by original identity, never by indices in different models.
+    const identity = t => modelData.original_variable_names?.[t.var_index] ?? t.var_name;
+    function coefficients(terms, key) {
+        const map = new Map();
+        for (const t of terms) map.set(key(t), (map.get(key(t)) || 0) + t.coeff);
+        return map;
+    }
+    const before = coefficients(original.terms, t => t.var_name);
+    const after = coefficients(current.terms, identity);
+    function mark(text, changed, tag) {
+        return changed ? '<' + tag + '>' + escapeHtml(text) + '</' + tag + '>' : escapeHtml(text);
+    }
+    function equation(c, other, key, tag, isCurrent) {
+        const terms = c.terms.map((t, i) => {
+            const name = key(t);
+            const changed = !other.has(name) || other.get(name) !== t.coeff;
+            const sign = t.coeff < 0 ? '− ' : (i ? '+ ' : '');
+            const coeff = Math.abs(t.coeff);
+            // Use common original names so SCIP's t_ prefix does not obscure coefficient changes.
+            return mark(sign + (coeff === 1 ? '' : formatNum(coeff) + ' ') + name, changed, tag);
+        }).join(' ') || '0';
+        const counterpart = isCurrent ? original : current;
+        const low = diffBound(c.lower, true);
+        const high = diffBound(c.upper, false);
+        const lowChanged = low !== diffBound(counterpart.lower, true);
+        const highChanged = high !== diffBound(counterpart.upper, false);
+        if (low !== '−∞' && high !== '∞' && c.lower === c.upper) {
+            return terms + ' = ' + mark(high, lowChanged || highChanged, tag);
+        }
+        return (low !== '−∞' ? mark(low + ' ≤', lowChanged, tag) + ' ' : '') + terms +
+            (high !== '∞' ? ' ' + mark('≤ ' + high, highChanged, tag) : (low === '−∞' ? ' (free)' : ''));
+    }
+    return diffHeading(verified) +
+        '<div class="presolve-diff-line"><span class="presolve-diff-label">− Original</span><span>' +
+        equation(original, after, t => t.var_name, 'del', false) + '</span></div>' +
+        '<div class="presolve-diff-line"><span class="presolve-diff-label">+ Presolved</span><span>' +
+        equation(current, before, identity, 'ins', true) + '</span></div>';
 }
 
 function createConstraintRow(constraint, idx) {
@@ -3430,6 +3566,35 @@ function createConstraintRow(constraint, idx) {
     if (tags.length) row.appendChild(tagsToggle);
     row.appendChild(tagsContainer);
     row.appendChild(expr);
+    if (isPresolved) {
+        const original = linkedOriginalConstraint(idx);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'constraint-tags-toggle';
+        const verified = !!modelData.original_constraint_names?.[idx];
+        button.textContent = original && !verified ? 'diff (same name)' : 'diff';
+        button.disabled = !original;
+        button.title = original ? (verified ? 'Show linked original constraint (before presolve)' :
+            'Show original row with the same unique name; SCIP did not retain a direct link') :
+            'Original form unavailable: no surviving SCIP link or ambiguous original name';
+        button.setAttribute('aria-expanded', 'false');
+        row.insertBefore(button, tagsContainer);
+        if (original) {
+            const detail = document.createElement('div');
+            detail.className = 'constraint-original-detail';
+            detail.id = 'constraint-original-' + idx;
+            detail.hidden = true;
+            button.setAttribute('aria-controls', detail.id);
+            detail.innerHTML = constraintDiffHtml(original, constraint, verified);
+            detail.title = 'Linked original row, not a complete history of presolve reductions';
+            button.addEventListener('click', function(e) {
+                e.stopPropagation();
+                detail.hidden = !detail.hidden;
+                button.setAttribute('aria-expanded', String(!detail.hidden));
+            });
+            row.appendChild(detail);
+        }
+    }
     return row;
 }
 
@@ -3637,6 +3802,7 @@ function clearAggregation() {
 // random instance). Clears aggregation state AND the saved inequalities list,
 // since saved rows reference variable indices that may no longer be valid.
 function resetPlaygroundState() {
+    if (typeof resetTableau === 'function') resetTableau();
     if (typeof closeZeroOutMenu === 'function') closeZeroOutMenu();
     clearAggregation();
     if (typeof clearConstraintSelection === 'function') clearConstraintSelection();
@@ -3909,9 +4075,33 @@ function combineAggregate() {
     let lower = 0;
     let upper = 0;
     const g = (typeof aggState.globalScale === 'number' && aggState.globalScale >= 0) ? aggState.globalScale : 1;
+    // Keep shared row activities shared: combine B^-1 source multipliers before
+    // substituting their bounds, so cancellation across tableau/model rows works.
+    const contributions = new Map();
+    function contribute(key, c, scale) {
+        const previous = contributions.get(key);
+        if (previous) previous.scale += scale;
+        else contributions.set(key, {c: c, scale: scale});
+    }
     for (const [key, term] of aggState.terms) {
         const c = term.syntheticConstraint || resolveConstraint(key);
-        const mult = g * term.scale;
+        if (c.tableauSources) {
+            for (const source of c.tableauSources) {
+                const modelIndex = source.model_index === undefined ? source.index : source.model_index;
+                const mapped = source.model_scale != null && modelIndex != null && !!modelData.constraints[modelIndex];
+                const saved = source.saved_id == null ? null : savedInequalities.get(source.saved_id);
+                const rowSignature = row => JSON.stringify([row.lower, row.upper, row.terms.map(t => [t.var_index,t.coeff])]);
+                const savedMapped = source.model_scale != null && saved && source.cut_row
+                    && rowSignature(saved) === rowSignature(source.cut_row);
+                contribute(mapped ? String(modelIndex) : savedMapped ? 's:' + source.saved_id
+                    : 'lp-source:' + JSON.stringify(source.aggregation_row),
+                    mapped ? modelData.constraints[modelIndex] : savedMapped ? saved : source.aggregation_row,
+                    term.scale * source.coeff * (mapped || savedMapped ? source.model_scale : 1));
+            }
+        } else contribute(key, c, term.scale);
+    }
+    for (const {c, scale} of contributions.values()) {
+        const mult = g * scale;
         if (Math.abs(mult) < 1e-15) continue;
         for (const t of c.terms) {
             const prev = coefByVar.get(t.var_index);
@@ -4236,6 +4426,14 @@ function saveCurrentAggregate() {
         terms: savedTerms,
         lower: isFinite(combined.lower) ? combined.lower - shift : null,
         upper: isFinite(combined.upper) ? combined.upper - shift : null,
+        tableauProvenance: Array.from(aggState.terms, function([key, term]) {
+            const source = term.syntheticConstraint || resolveConstraint(key);
+            return source && (source.tableauSources || source.tableauProvenance) ? {
+                name: source.name, weight: term.scale * aggState.globalScale,
+                scope: source.tableauScope, sources: source.tableauSources,
+                parents: source.tableauProvenance,
+            } : null;
+        }).filter(Boolean),
     };
     savedInequalities.set(id, saved);
     renderSavedList();
@@ -4408,8 +4606,10 @@ async function resolveLpWithSavedCuts() {
         return savedSeparatorFilter.has(saved.separator || '');
     };
     const extraRows = [];
+    const tableauCuts = [];
     for (const saved of savedInequalities.values()) {
         if (!isVisible(saved)) continue;
+        tableauCuts.push(structuredClone(saved));
         extraRows.push({
             lower: saved.lower,
             upper: saved.upper,
@@ -4417,12 +4617,18 @@ async function resolveLpWithSavedCuts() {
         });
     }
     if (extraRows.length === 0) return;
+    const tableauContext = {
+        model: {...modelData, constraints: [...modelData.constraints, ...tableauCuts]},
+        baseCount: modelData.constraints.length,
+        cuts: tableauCuts,
+    };
     const btn = savedListEl.querySelector('.saved-resolve-btn');
     const oldLabel = btn ? btn.textContent : '';
     if (btn) { btn.textContent = 'Solving…'; btn.disabled = true; }
     try {
         const result = await API.solveLpWithExtraRows(currentUploadFile, isPresolved, currentSolver, extraRows, getActiveSolverParams());
-        lpSolution = result;
+        if (typeof resetTableau === 'function') resetTableau();
+        lpSolution = {...result, is_lp: true, tableau_context: tableauContext};
         if (solveLpBtn) {
             solveLpBtn.textContent = 'Hide LP (obj: ' + formatNum(result.objective_value) + ')';
             solveLpBtn.classList.add('active');
@@ -4759,6 +4965,7 @@ function showEmptyAggPanel() {
 }
 
 function renderAggPanel() {
+    if (typeof refreshTableauAggregationMarkers === 'function') refreshTableauAggregationMarkers();
     if (aggState.terms.size === 0) {
         if (aggPanelEl) aggPanelEl.classList.add('hidden');
         return;
