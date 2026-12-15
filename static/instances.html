@@ -446,8 +446,9 @@
         }),
         fetch(INSTANCE_REPO + 'miplib-metadata.json').then(r => r.json()).catch(() => []),
         fetch(INSTANCE_REPO + 'miplib-details.json').then(r => r.json()).catch(() => ({})),
+        fetch('./covering-knapsack-counts.json').then(r => { if (!r.ok) throw new Error('Covering knapsack counts unavailable'); return r.json(); }),
     ])
-    .then(([stats, collectionFiles, miplibData, detailsData]) => {
+    .then(([stats, collectionFiles, miplibData, detailsData, coveringData]) => {
         allStats = stats;
         // Build miplib metadata lookup
         miplibMeta = {};
@@ -469,6 +470,11 @@
                 if (Number.isFinite(v)) counts[type] = v;
             });
             consTypeCounts[name] = counts;
+        });
+
+        Object.entries(coveringData.instances).forEach(([name, count]) => {
+            if (!consTypeCounts[name]) consTypeCounts[name] = {};
+            consTypeCounts[name]['covering knapsack'] = count;
         });
 
         return collectionFiles;
@@ -532,6 +538,7 @@
             const btn = document.createElement('button');
             btn.className = 'cons-type-btn';
             btn.dataset.consType = type;
+            if (type === 'covering knapsack') btn.title = 'Detected in original models: binary-only ≥ rows with integer coefficients, including negative weights.';
             btn.innerHTML = type + ' <span class="cons-type-count">' + formatNum(consTypeInstanceCounts[type]) + '</span>';
             consTypeContainer.appendChild(btn);
         });

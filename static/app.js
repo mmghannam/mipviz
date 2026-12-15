@@ -2281,6 +2281,11 @@ function classifyConstraint(c, impliedIntegerVars = new Set()) {
         && c.terms[0].coeff * c.terms[1].coeff < 0
         && c.terms[0].var_type === c.terms[1].var_type;
 
+    // Complementing negative binary terms preserves integer weights.
+    if (allBinary && isGeq && c.terms.every(t => Number.isInteger(t.coeff))) {
+        tags.push('covering knapsack');
+    }
+
     // Structure tags
     if (n === 1) { tags.push('bound'); return tags; }
     if (isPrecedence) { tags.push('precedence'); return tags; }
@@ -2368,7 +2373,7 @@ function renderStats(stats) {
     // Constraint type breakdown
     const types = modelData._constraintTypes || {};
     const typeOrder = ['set partitioning', 'set packing', 'set covering', 'precedence', 'cardinality',
-                       'knapsack', 'bin. knapsack eq.', 'integer knapsack', 'equality',
+                       'knapsack', 'covering knapsack', 'bin. knapsack eq.', 'integer knapsack', 'equality',
                        'variable bound', 'bound', 'big-M',
                        'continuous', 'pure binary', 'all integer', 'implied integer', 'mixed binary', 'mixed integer',
                        'empty'];

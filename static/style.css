@@ -5627,3 +5627,6 @@ body.con-marquee-active * {
 .gmi-weight { width: 5rem; padding: .3rem; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border); }
 #tableau-gmi .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1rem 0; }
 #gmi-result { overflow-wrap: anywhere; }
+
+.type-tag[data-type="covering knapsack"],
+.constraint-type-tag[data-type="covering knapsack"] { background: rgba(239, 68, 68, 0.15); color: #f87171; }

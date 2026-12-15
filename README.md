@@ -185,3 +185,19 @@ solver and solution type remain visible in the global header.
 ## License
 
 Apache 2.0
+
+To recompute the bank's covering knapsack counts from local original models:
+
+```sh
+python3 scripts/compute_covering_knapsacks.py instances static/covering-knapsack-counts.json
+```
+
+This requires `highspy`, `numpy`, and `pyscipopt` (for models with indicators).
+Use `--names-json names.json` to restrict the scan to a JSON list of bank names.
+The scan counts nonempty, binary-only, one-sided ≥ rows whose coefficients are
+finite integers, including negative coefficients. The RHS may be fractional.
+Complementing each negative-weight binary makes its weight positive and shifts
+the RHS. Counts include unit-weight and singleton rows, but exclude equalities,
+ranged constraints, and conditional indicator rows. No presolve or solve is run.
+A partial JSON checkpoint allows interrupted scans to resume; remove it if the
+models or detector definition have changed.

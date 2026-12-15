@@ -9,7 +9,7 @@
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/contrib/auto-render.min.js"
         onload="renderMathInElement(document.body, {delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}]});"></script>
-    <link rel="stylesheet" href="./style.css?v=89">
+    <link rel="stylesheet" href="./style.css?v=102">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -119,6 +119,11 @@
                     <span class="type-tag" data-type="knapsack">knapsack</span>
                     <p>All binary variables with non-unit coefficients, $\leq$ or $\geq$ constraint.</p>
                     <div class="definition-formula">$$\sum_{i} a_i x_i \leq b$$</div>
+                </div>
+                <div class="definition-card">
+                    <span class="type-tag" data-type="covering knapsack">covering knapsack</span>
+                    <p>A one-sided ≥ inequality over binary variables with finite integer coefficients. Negative coefficients are accepted: replacing x by 1 − y makes its weight positive and shifts the right-hand side. The right-hand side need not be integer. This tag can overlap set covering, cardinality, and bound tags; equalities and ranged rows are excluded.</p>
+                    <div class="definition-formula">$$\sum_i a_i x_i \ge b, \quad a_i \in \mathbb{Z},\ x_i \in \{0,1\}$$</div>
                 </div>
                 <div class="definition-card">
                     <span class="type-tag" data-type="bin. knapsack eq.">bin. knapsack eq.</span>

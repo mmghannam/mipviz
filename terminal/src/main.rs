@@ -197,19 +197,21 @@ enum ConstraintTag {
     SetCovering,
     Cardinality,
     Knapsack,
+    CoveringKnapsack,
     BinaryKnapsackEquation,
     IntegerKnapsack,
     Equality,
 }
 
 impl ConstraintTag {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 18] = [
         Self::SetPartitioning,
         Self::SetPacking,
         Self::SetCovering,
         Self::Precedence,
         Self::Cardinality,
         Self::Knapsack,
+        Self::CoveringKnapsack,
         Self::BinaryKnapsackEquation,
         Self::IntegerKnapsack,
         Self::VariableBound,
@@ -239,6 +241,7 @@ impl ConstraintTag {
             Self::SetCovering => "set covering",
             Self::Cardinality => "cardinality",
             Self::Knapsack => "knapsack",
+            Self::CoveringKnapsack => "covering knapsack",
             Self::BinaryKnapsackEquation => "bin. knapsack eq.",
             Self::IntegerKnapsack => "integer knapsack",
             Self::Equality => "equality",
@@ -252,7 +255,7 @@ impl ConstraintTag {
             Self::SetCovering | Self::MixedInteger => Color::Green,
             Self::Precedence => Color::LightGreen,
             Self::Cardinality => Color::Yellow,
-            Self::Knapsack => Color::Red,
+            Self::Knapsack | Self::CoveringKnapsack => Color::Red,
             Self::BinaryKnapsackEquation | Self::BigM => Color::LightMagenta,
             Self::IntegerKnapsack => ORANGE,
             Self::VariableBound | Self::MixedBinary => Color::Cyan,
@@ -3253,6 +3256,15 @@ fn classify_constraint(row: &ConstraintRow, variables: &[Variable]) -> Vec<Const
         && rhs_zero
         && row.terms[0].coefficient * row.terms[1].coefficient < 0.0
         && kinds[0] == kinds[1];
+
+    if all_binary
+        && greater_or_equal
+        && row.terms.iter().all(|t| {
+            t.coefficient.is_finite() && t.coefficient.fract() == 0.0
+        })
+    {
+        tags.push(ConstraintTag::CoveringKnapsack);
+    }
 
     if row.terms.len() == 1 {
         tags.push(ConstraintTag::Bound);

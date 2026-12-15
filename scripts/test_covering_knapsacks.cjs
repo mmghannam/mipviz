@@ -1,0 +1,24 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const source = fs.readFileSync('static/app.js', 'utf8');
+const start = source.indexOf('function classifyConstraint(');
+const context = vm.createContext({INF_THRESHOLD: 1e20});
+vm.runInContext(source.slice(start, source.indexOf('\n}', start) + 2), context);
+const classify = (coefficients, lower = 2, upper = null, type = 'binary') =>
+    context.classifyConstraint({lower, upper, terms: coefficients.map(coeff => ({coeff, var_type: type}))}).includes('covering knapsack');
+assert.ok(classify([2, 3]));
+assert.ok(classify([-2, 3]));
+assert.ok(classify([-2, -3], -4));
+assert.ok(classify([2, 3], 2.5));
+assert.ok(classify([1, 1], 1));
+assert.ok(classify([2]));
+assert.ok(!classify([2.5, 3]));
+assert.ok(!classify([Infinity, 3]));
+assert.ok(!classify([NaN, 3]));
+assert.ok(!classify([2, 3], 2, 2));
+assert.ok(!classify([2, 3], 2, 5));
+assert.ok(!classify([2, 3], null, 5));
+assert.ok(!classify([2, 3], 2, null, 'integer'));
+assert.ok(!classify([]));
+console.log('Covering knapsack classification passed');
