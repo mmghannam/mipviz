@@ -57,6 +57,25 @@ const createModule = require('../static/mipviz_wasm.js');
     assert.ok(result.basics.some(b=>b.fractional));
     assert.equal(result.solution.objective_value,9.5);
     assert.ok(result.basics[result.selected].fractional);
+    for (const sense of ['minimize', 'maximize']) {
+        const sign = sense === 'minimize' ? 1 : -1;
+        vars = [v('x', sign), v('lower', 3 * sign), v('upper', -2 * sign, 0, 1), v('absent', 4 * sign)];
+        const reduced = call('_mipviz_explore_tableau', JSON.stringify({model:model(vars,[
+            row('balance', 2.5, 2.5, [[0,1],[1,1],[2,1]],vars),
+            row('separate', null, 20, [[0,1],[3,1]],vars),
+        ], sense)})).result;
+        const byName = new Map(reduced.nonbasic_variables.map(variable => [variable.name, variable]));
+        assert.equal(byName.get('lower').status, 'lower');
+        assert.equal(byName.get('upper').status, 'upper');
+        assert.ok(Math.abs(byName.get('lower').reduced_cost - 2 * sign) < 1e-7);
+        assert.ok(Math.abs(byName.get('upper').reduced_cost + 3 * sign) < 1e-7);
+        assert.ok(Math.abs(byName.get('absent').reduced_cost - 4 * sign) < 1e-7);
+        assert.equal(byName.get('absent').coeff, 0);
+        assert.ok(!reduced.coefficients.some(variable => variable.name === 'absent'));
+        assert.ok(reduced.coefficients.filter(variable => variable.status === 'basic')
+            .every(variable => Math.abs(variable.reduced_cost) < 1e-7));
+    }
+    vars=[v('x',1),v('y',1)];
     result=inspect(model(vars,[row('a',null,4,[[0,2],[1,1]],vars),row('b',null,4,[[0,1],[1,2]],vars)]));
     assert.equal(result.basics.filter(b=>b.fractional).length,2);
     // Mixed row senses, equality, negative coefficients and nonzero bounds.

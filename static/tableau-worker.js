@@ -1,7 +1,7 @@
 // Keep simplex solves off the UI thread. Load the wrapper and WASM together,
 // including when an older worker is replaced after a protocol mismatch.
 const workerUrl = new URL(self.location.href);
-const revision = workerUrl.searchParams.get('v') || 'tableau-fractional-1';
+const revision = workerUrl.searchParams.get('v') || 'tableau-redcost-1';
 const assetRevision = revision + (workerUrl.searchParams.get('refresh') || '');
 importScripts('mipviz_wasm.js?v=' + encodeURIComponent(assetRevision));
 const ready = MipVizWasm({

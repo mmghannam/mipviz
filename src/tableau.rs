@@ -166,11 +166,18 @@ unsafe fn snapshot(
             null_mut(),
             null_mut(),
         ))?;
-        let coefficients: Vec<Value> = binva.iter().enumerate().filter(|(_,a)| **a != 0.).map(|(j,&a)| {
+        let objective_scale = SCIPgetObjsense(scip) as f64 * SCIPgetTransObjscale(scip);
+        let column_data = |j: usize, a: f64| {
             let vi = ci[j]; let v = &model.variables[vi];
             json!({"index":vi,"name":v.name,"coeff":a,"value":values[vi],
+                "reduced_cost":SCIPgetColRedcost(scip, cols[j]) * objective_scale,
                 "status":status(SCIPcolGetBasisStatus(cols[j])),"lower":v.lower,"upper":v.upper,"var_type":v.var_type})
-        }).collect();
+        };
+        let coefficients: Vec<Value> = binva.iter().enumerate().filter(|(_,a)| **a != 0.)
+            .map(|(j,&a)| column_data(j, a)).collect();
+        let nonbasic_variables: Vec<Value> = cols.iter().enumerate()
+            .filter(|(_, col)| SCIPcolGetBasisStatus(**col) != SCIP_BaseStat_SCIP_BASESTAT_BASIC)
+            .map(|(j, _)| column_data(j, binva[j])).collect();
         let mut lower = 0.;
         let mut upper = 0.;
         let mut expanded = vec![0.; model.variables.len()];
@@ -264,7 +271,7 @@ unsafe fn snapshot(
             .sum::<f64>()
             + model.obj_offset;
         Ok(
-            json!({"basics":basics,"selected":selected,"coefficients":coefficients,"sources":sources,
+            json!({"basics":basics,"selected":selected,"coefficients":coefficients,"sources":sources,"nonbasic_variables":nonbasic_variables,
             "aggregate":{"name":format!("Tableau: {}", basics[selected]["name"].as_str().unwrap_or("row")),
                 "terms":terms,"lower":finite(lower,inf),"upper":finite(upper,inf)},
             "solution":{"status":"Optimal","objective_value":objective,"col_values":values}}),

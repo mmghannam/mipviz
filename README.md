@@ -24,7 +24,7 @@ A web tool for exploring the structure of Mixed-Integer Programming (MIP) instan
 - **Cliques & implications** extraction from presolve
 - **Symmetry detection** showing generators, components, and group size (SCIP)
 - **LP relaxation** and **MIP solving** with real-time log streaming
-- **Tableau explorer** via SCIP, with fractional basic integer variables, basis-inverse source multipliers, nonbasic deviations, reusable aggregation rows, and interactive GMI cuts from integer-weighted tableau-row combinations
+- **Tableau explorer** via SCIP, with fractional basic integer variables, basis-inverse source multipliers, nonbasic deviations and reduced costs, reusable aggregation rows, and interactive GMI cuts from integer-weighted tableau-row combinations
 - **Lagrangian relaxation** bound plotting for individual constraints
 
 ### Conflict Graph

@@ -160,9 +160,10 @@ function renderTableauDetail(result) {
     const bound = x => x == null ? 'unbounded' : formatNum(x);
     const table = (terms, source) => '<div class="tableau-scroll"><table class="tableau-table"><thead><tr><th>'
         + (source ? 'LP row activity' : 'Variable') + '</th><th>' + (source ? 'B⁻¹ multiplier' : 'B⁻¹A coefficient')
-        + '</th><th>LP value</th><th>Basis status</th><th>Lower</th><th>Upper</th></tr></thead><tbody>'
+        + '</th><th>LP value</th><th>Basis status</th>' + (source ? '' : '<th>Reduced cost</th>') + '<th>Lower</th><th>Upper</th></tr></thead><tbody>'
         + terms.map(t => '<tr><td>' + (source ? tableauSourceLink(t) : tableauVariables([{...t, coeff: 1}], result)) + '</td><td>' + formatNum(t.coeff) + '</td><td>'
-            + formatNum(t.value) + '</td><td>' + escapeHtml(t.status) + '</td><td>' + bound(t.lower)
+            + formatNum(t.value) + '</td><td>' + escapeHtml(t.status) + '</td>'
+            + (source ? '' : '<td>' + (t.reduced_cost == null ? 'unavailable' : formatNum(t.reduced_cost)) + '</td>') + '<td>' + bound(t.lower)
             + '</td><td>' + bound(t.upper) + '</td></tr>').join('') + '</tbody></table></div>';
     const frac = b.fraction == null ? '' : ' · fractional part ' + formatNum(b.fraction);
     // Orient nonbasic deviations into the feasible direction at an active bound.
@@ -201,7 +202,10 @@ function renderTableauDetail(result) {
         + tableauVariables(result.coefficients, result) + ' <span class="relation">=</span> '
         + tableauExpression(result.sources, source => tableauActivity(source, result)) + '</span></div>'
         + '<p class="tableau-help">activity(row) is the row’s left-hand side, bounded by its lower and upper sides. These are bounded activities, not zero-valued slacks.</p>'
-        + shifted + '<details class="tableau-contributors tableau-basis-detail"><summary>Contributing LP rows (' + result.sources.length + ')</summary><div class="tableau-source-rows">' + sourceRows + '</div></details>'
+        + shifted + '<details class="tableau-nonbasic tableau-basis-detail"><summary>Nonbasic variables and reduced costs</summary>'
+        + '<p class="tableau-help">All nonbasic LP variables, including zero coefficients in the selected row. Reduced costs use the displayed objective sense and describe increasing the variable; movement away from an upper bound reverses the sign.</p>'
+        + table(result.nonbasic_variables || result.coefficients.filter(t => t.status !== 'basic'), false) + '</details>'
+        + '<details class="tableau-contributors tableau-basis-detail"><summary>Contributing LP rows (' + result.sources.length + ')</summary><div class="tableau-source-rows">' + sourceRows + '</div></details>'
         + '<details class="tableau-basis-detail"><summary>Basis coefficients and bounds</summary>'
         + table(result.coefficients, false) + table(result.sources, true) + '</details>'
         + '<details class="tableau-aggregation-detail tableau-basis-detail"><summary>Row for aggregation</summary><div ' + interactiveRow + '><span class="constraint-name">Aggregate</span>'
@@ -320,7 +324,7 @@ updateTableauVisibility();
 async function requestTableau(model, row, allRows = false, retry = true) {
     if (!tableauWorker) {
         const refresh = retry ? '' : '&refresh=' + Date.now();
-        tableauWorker = new Worker('tableau-worker.js?v=tableau-fractional-1' + refresh);
+        tableauWorker = new Worker('tableau-worker.js?v=tableau-redcost-1' + refresh);
     }
     const context = lpSolution && lpSolution.tableau_context;
     const solveModel = context ? context.model : model;
