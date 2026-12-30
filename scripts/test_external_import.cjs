@@ -67,6 +67,34 @@ const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1',
         await page.waitForFunction(() => document.querySelector('#model-name').textContent === 'remote');
         await verify(page, 'remote');
         assert.equal(await page.evaluate(() => currentUploadFile.text()), lp);
+        const raw = 'https://raw.githubusercontent.com/org/repo/main/models/large.mps.gz';
+        const media = 'https://media.githubusercontent.com/media/org/repo/main/models/large.mps.gz';
+        const data = gzipSync(mps);
+        const hash = require('node:crypto').createHash('sha256').update(data).digest('hex');
+        let size = data.length, oid = hash;
+        const downloads = [];
+        await context.route('https://*.githubusercontent.com/**/large.mps.gz*', route => {
+            const req = route.request();
+            downloads.push(req);
+            const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${size}\n`;
+            return route.fulfill({headers: {'Access-Control-Allow-Origin': '*'},
+                body: req.url() === media ? data : pointer});
+        });
+        const githubLink = viewer + '#url=' + encodeURIComponent(raw + '?raw=true');
+        await page.goto(githubLink);
+        await verify(page, 'large');
+        assert.deepEqual(downloads.map(r => r.url()), [raw + '?raw=true', media]);
+        assert.ok(downloads.every(r => !r.headers().referer && !r.headers().cookie));
+        oid = '0'.repeat(64);
+        await page.goto(githubLink);
+        await page.locator('#upload-status.error').waitFor();
+        assert.match(await page.locator('#upload-status').textContent(), /checksum/);
+        size = 64 * 1024 * 1024 + 1;
+        await page.goto(githubLink);
+        await page.locator('#upload-status.error').waitFor();
+        assert.match(await page.locator('#upload-status').textContent(), /64 MiB/);
+        assert.equal(downloads.filter(r => r.url() === media).length, 2);
+        console.log('GitHub LFS import, checksum and size limits passed');
         for (const [url, pattern] of [[link('blocked.lp'), /CORS/], [link('missing.lp'), /404/],
             [link('large.lp.gz'), /64 MiB/], [link('bad.exe'), /filename/], [viewer + '#url=file:///test.lp', /HTTPS/]]) {
             await page.goto(url);

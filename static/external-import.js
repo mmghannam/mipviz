@@ -35,11 +35,7 @@ const modelImport = (() => {
         }
     }
 
-    async function download(params) {
-        const url = webUrl(params.url);
-        const name = params.filename || decodeURIComponent(url.pathname.split('/').pop());
-        checkName(name);
-        setStatus('Downloading ' + name + '…', 'loading');
+    async function fetchBlob(url) {
         let response;
         try {
             response = await fetch(url, {
@@ -49,7 +45,32 @@ const modelImport = (() => {
             throw new Error('Download failed. Check the URL and whether the host allows cross-origin requests (CORS).');
         }
         if (!response.ok || !response.body) throw new Error('Download failed (HTTP ' + response.status + ').');
-        const blob = await boundedBlob(response.body);
+        return boundedBlob(response.body);
+    }
+
+    // GitHub raw links can return a Git LFS pointer with HTTP 200. Derive
+    // the media path from the original URL, never from downloaded content.
+    async function resolveGitHubLfs(url, blob) {
+        if (url.origin !== 'https://raw.githubusercontent.com' || blob.size > 1024) return blob;
+        const pointer = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\noid sha256:([a-f0-9]{64})\r?\nsize (\d+)\r?\n?$/.exec(await blob.text());
+        if (!pointer) return blob;
+        const size = Number(pointer[2]);
+        if (size > limit) throw new Error('Git LFS model exceeds the 64 MiB external file limit.');
+        const media = new URL('https://media.githubusercontent.com/media' + url.pathname);
+        const file = await fetchBlob(media);
+        if (file.size !== size) throw new Error('Git LFS download has an unexpected size.');
+        const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+        if (hash !== pointer[1]) throw new Error('Git LFS download failed checksum verification.');
+        return file;
+    }
+
+    async function download(params) {
+        const url = webUrl(params.url);
+        const name = params.filename || decodeURIComponent(url.pathname.split('/').pop());
+        checkName(name);
+        setStatus('Downloading ' + name + '…', 'loading');
+        const blob = await resolveGitHubLfs(url, await fetchBlob(url));
         // Some hosts use Content-Encoding: gzip, which fetch already decodes.
         const magic = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
         const compressed = magic[0] === 31 && magic[1] === 139;
