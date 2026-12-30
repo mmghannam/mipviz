@@ -76,6 +76,7 @@ const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1',
         console.log('URL imports, compression, credentials and errors passed');
         await page.goto(origin);
         for (const [filename, content, expected] of [['generated.lp', lp, 'ok'],
+            ['diagonal.qs', '1 1\n1 1 -2\n', 'ok'],
             ['sdk.lp.xz', [...xz], 'ok'], ['broken.lp.xz', 'invalid', /Could not decompress/],
             ['binary.mps.gz', [...gzipSync(mps)], 'ok'], ['bad.lp.gz', 'invalid', /.+/]]) {
             await page.evaluate(({filename, content}) => {

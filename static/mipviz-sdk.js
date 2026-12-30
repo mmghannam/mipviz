@@ -3,8 +3,8 @@
     const viewer = new URL('./', document.currentScript.src);
 
     async function open({ filename, content }) {
-        if (!/^[^/\\\x00-\x1f]+\.(mps|lp)(\.(gz|xz))?$/i.test(filename)) {
-            throw new Error('Expected an .mps or .lp filename, optionally ending in .gz or .xz.');
+        if (!/^[^/\\\x00-\x1f]+\.(mps|lp|nl|qs)(\.(gz|xz))?$/i.test(filename)) {
+            throw new Error('Expected an .mps, .lp, .nl or .qs filename, optionally ending in .gz or .xz.');
         }
         if (typeof content !== 'string' && !(content instanceof Blob) &&
             !(content instanceof ArrayBuffer) && !ArrayBuffer.isView(content)) {

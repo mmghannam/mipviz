@@ -14,8 +14,8 @@ const modelImport = (() => {
     }
 
     function checkName(name) {
-        if (!/^[^/\\\x00-\x1f]+\.(mps|lp)(\.(gz|xz))?$/i.test(name)) {
-            throw new Error('Expected an .mps or .lp filename, optionally ending in .gz or .xz.');
+        if (!/^[^/\\\x00-\x1f]+\.(mps|lp|nl|qs)(\.(gz|xz))?$/i.test(name)) {
+            throw new Error('Expected an .mps, .lp, .nl or .qs filename, optionally ending in .gz or .xz.');
         }
     }
 
@@ -79,7 +79,8 @@ const modelImport = (() => {
                     port.onmessage = event => {
                         clearTimeout(timer);
                         port.onmessage = null;
-                        resolve(event.data);
+                        if (typeof event.data?.error === 'string') reject(new Error(event.data.error));
+                        else resolve(event.data);
                     };
                 });
             }

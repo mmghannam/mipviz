@@ -73,13 +73,19 @@ python3 scripts/import_milp_logs.py --downloads ~/Downloads --version 2026-11 \
 `--solvers` limits which archives are read, `--base` supplies the instances and
 the unchanged solvers, and `--drop` removes columns that no longer exist.
 
+## Chrome extension
+
+[Open in MIPViz](https://github.com/mmghannam/mipviz-chrome) adds a button beside
+supported instance links, including GitHub file links. See the extension repository
+for installation instructions, releases and privacy details.
+
 ## Open in MIPViz from another website
 
 [![Open in MIPViz](static/open-in-mipviz.svg)](https://mipviz.mghannam.com/#url=https://raw.githubusercontent.com/coin-or-tools/Data-Sample/master/p0033.mps) [![Open in MIPViz](static/open-in-mipviz-light.svg)](https://mipviz.mghannam.com/#url=https://raw.githubusercontent.com/coin-or-tools/Data-Sample/master/p0033.mps)
 
 Both buttons open COIN-OR’s `p0033.mps`. Replace the URL after `#url=` with
-your model’s direct download link. MIPViz accepts `.lp`, `.mps`, `.lp.gz`,
-`.mps.gz`, `.lp.xz` and `.mps.xz` up to 64 MiB before and after decompression.
+your model’s direct download link. MIPViz accepts `.lp`, `.mps`, `.nl` and `.qs`, optionally
+compressed with `.gz` or `.xz`, up to 64 MiB before and after decompression.
 External models stay out of Recent and clear on reload.
 
 The examples use the dark button. For the light version, replace
