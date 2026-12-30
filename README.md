@@ -6,10 +6,12 @@ A web tool for exploring the structure of Mixed-Integer Programming (MIP) instan
 
 ![mipviz demo](static/demo.gif)
 
+[Add an Open in MIPViz button](#open-in-mipviz-from-another-website) to your website or README.
+
 ## Features
 
 ### Model Viewer
-- **Upload & parse** MPS and LP files (including `.gz` compressed)
+- **Upload & parse** MPS and LP files (including `.gz` and `.xz` compressed)
 - **Instance bank** with 1000+ pre-loaded MIPLIB instances
 - **Constraint & variable inspection** with LaTeX rendering
 - **Coefficient range** analysis (objective, bounds, matrix, RHS)
@@ -65,6 +67,82 @@ python3 scripts/import_milp_logs.py --downloads ~/Downloads --version 2026-11 \
 
 `--solvers` limits which archives are read, `--base` supplies the instances and
 the unchanged solvers, and `--drop` removes columns that no longer exist.
+
+## Open in MIPViz from another website
+
+[![Open in MIPViz](static/open-in-mipviz.svg)](https://mipviz.mghannam.com/#url=https://raw.githubusercontent.com/coin-or-tools/Data-Sample/master/p0033.mps) [![Open in MIPViz](static/open-in-mipviz-light.svg)](https://mipviz.mghannam.com/#url=https://raw.githubusercontent.com/coin-or-tools/Data-Sample/master/p0033.mps)
+
+Both buttons open COIN-OR’s `p0033.mps`. Replace the URL after `#url=` with
+your model’s direct download link. MIPViz accepts `.lp`, `.mps`, `.lp.gz`,
+`.mps.gz`, `.lp.xz` and `.mps.xz` up to 64 MiB before and after decompression.
+External models stay out of Recent and clear on reload.
+
+The examples use the dark button. For the light version, replace
+`open-in-mipviz.svg` with `open-in-mipviz-light.svg`.
+
+### Markdown
+
+```markdown
+[![Open in MIPViz](https://mipviz.mghannam.com/open-in-mipviz.svg)](https://mipviz.mghannam.com/#url=https://raw.githubusercontent.com/coin-or-tools/Data-Sample/master/p0033.mps)
+```
+
+### HTML
+
+```html
+<a id="open-model" target="_blank" rel="noopener"
+   href="https://mipviz.mghannam.com/#url=https://raw.githubusercontent.com/coin-or-tools/Data-Sample/master/p0033.mps">
+  <img src="https://mipviz.mghannam.com/open-in-mipviz.svg"
+       width="190" height="40" alt="Open in MIPViz">
+</a>
+```
+
+For dynamic links, encode the entire source URL, including its query string.
+Supply `filename` if the download path lacks a supported extension.
+
+```js
+const link = document.getElementById('open-model');
+const source = 'https://example.org/download?id=123&format=xz';
+link.href = 'https://mipviz.mghannam.com/#url=' + encodeURIComponent(source)
+    + '&filename=model.lp.xz';
+```
+
+Use a public HTTPS endpoint that allows cross-origin GET requests from
+`https://mipviz.mghannam.com` via CORS. Downloads omit credentials and the
+referrer. Keep secrets out of links. For private or generated models, use the SDK.
+
+### Send a model from JavaScript
+
+```html
+<script src="https://mipviz.mghannam.com/mipviz-sdk.js"></script>
+<button type="button" id="open-model"
+        style="padding:0;border:0;background:none;cursor:pointer;border-radius:8px">
+  <img src="https://mipviz.mghannam.com/open-in-mipviz.svg"
+       width="190" height="40" alt="Open in MIPViz" style="display:block">
+</button>
+<script>
+  document.getElementById('open-model').onclick = async () => {
+    try {
+      await MipViz.open({
+        filename: 'example.lp',
+        content: 'Minimize\n obj: x\nSubject To\n c1: x >= 1\nEnd\n'
+      });
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+</script>
+```
+
+Load the script directly from the viewer installation. Call `MipViz.open`
+from a user click on an HTTPS page that permits popups and retains the
+cross-origin opener connection. The promise resolves when the viewer opens
+the model or rejects on error or timeout. Pass text, a Blob/File, an ArrayBuffer
+or a typed array. Use binary data for gzip and XZ. The model travels through a private
+browser message channel without an upload server.
+
+For local development serve both sites on loopback HTTP ports and point the
+script tag at the local viewer. Run `node scripts/test_external_import.cjs`
+with Playwright and Chromium installed to exercise both integrations.
 
 ## Tech
 

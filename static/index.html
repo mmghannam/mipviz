@@ -63,9 +63,9 @@
                         </svg>
                     </div>
                     <p class="drop-text">Drop your instance file here</p>
-                    <p class="drop-subtext">.mps &middot; .lp &middot; .mps.gz &middot; .lp.gz</p>
+                    <p class="drop-subtext">.mps &middot; .lp &middot; .mps.gz &middot; .lp.gz &middot; .mps.xz &middot; .lp.xz</p>
                     <label class="file-label">
-                        <input type="file" id="file-input" accept=".mps,.lp,.gz">
+                        <input type="file" id="file-input" accept=".mps,.lp,.gz,.xz">
                         <span>or choose a file</span>
                     </label>
                 </div>
@@ -289,7 +289,9 @@
     <script src="./api.js?v=6"></script>
     <script src="./marked.min.js"></script>
     <script src="./nav-search.js?v=2"></script>
-    <script src="./app.js?v=93"></script>
+    <script src="./vendor/xz-decompress-0.2.3.min.js"></script>
+    <script src="./external-import.js?v=2"></script>
+    <script src="./app.js?v=95"></script>
     <script src="./tableau-gmi.js?v=1"></script>
     <script src="./tableau.js?v=12"></script>
     <script src="./tableau-gmi-ui.js?v=1"></script>

@@ -626,7 +626,11 @@ function parseHashParams() {
     hash.split('&').forEach(function(part) {
         var eq = part.indexOf('=');
         if (eq > 0) {
-            params[part.slice(0, eq)] = decodeURIComponent(part.slice(eq + 1));
+            try {
+                params[part.slice(0, eq)] = decodeURIComponent(part.slice(eq + 1));
+            } catch {
+                params[part.slice(0, eq)] = '';
+            }
         }
     });
     return params;
@@ -1963,6 +1967,7 @@ async function loadInstanceFromUrl(name) {
         presolveBtn.classList.remove('active');
         downloadBtn.href = url;
         downloadBtn.setAttribute('download', name + '.mps.gz');
+        downloadBtn.textContent = 'Download .mps.gz';
         downloadBtn.classList.remove('hidden');
         var matrixBtn = document.getElementById('matrix-btn');
         if (matrixBtn) {
@@ -2064,24 +2069,11 @@ varNameFilterInput.addEventListener('input', function() {
     }, 500);
 });
 
-async function uploadFile(file) {
+async function uploadFile(file, { external = false } = {}) {
     setStatus('Parsing ' + file.name + '…', 'loading');
 
     try {
-        // Read text for caching (before parseModel consumes the file)
-        var buffer = await file.arrayBuffer();
-        var text;
-        if (file.name.toLowerCase().endsWith('.gz')) {
-            var ds = new DecompressionStream('gzip');
-            var stream = new Blob([buffer]).stream().pipeThrough(ds);
-            text = await new Response(stream).text();
-        } else {
-            text = new TextDecoder().decode(buffer);
-        }
-        // Reconstruct file for parsing (original may be .gz, pass decompressed as .mps)
-        var parseFile = file.name.toLowerCase().endsWith('.gz')
-            ? new File([text], file.name.replace(/\.gz$/i, ''), { type: 'text/plain' })
-            : new File([text], file.name, { type: 'text/plain' });
+        const parseFile = await modelImport.unpack(file, external);
         modelData = await API.parseModel(parseFile);
         currentUploadFile = parseFile;
         currentInstanceName = null;
@@ -2092,13 +2084,14 @@ async function uploadFile(file) {
         presolveBtn.textContent = 'Presolve';
         presolveBtn.classList.remove('active');
         downloadBtn.href = URL.createObjectURL(file);
-        downloadBtn.setAttribute('download', file.name.endsWith('.gz') ? file.name : file.name + '.gz');
+        downloadBtn.setAttribute('download', file.name);
+        downloadBtn.textContent = 'Download ' + (file.name.match(/\.(mps|lp)(\.(gz|xz))?$/i)?.[0] || 'model');
         downloadBtn.classList.remove('hidden');
         var benchmarkBtn2 = document.getElementById('benchmark-btn');
         if (benchmarkBtn2) benchmarkBtn2.classList.add('hidden');
         // Cache the decompressed text for recents
-        const cached = await cacheUploadedFile(parseFile);
-        addRecent(modelData.name, 'upload', parseFile.name);
+        const cached = external || await cacheUploadedFile(parseFile);
+        if (!external) addRecent(modelData.name, 'upload', parseFile.name);
         history.replaceState(null, '', location.pathname + location.search);
         document.title = modelData.name + ' — mipviz';
         ['matrix-btn', 'conflict-btn'].forEach(function(id) {
@@ -2108,6 +2101,7 @@ async function uploadFile(file) {
         await showResults();
         if (!cached) showToast('Saved for this session only. Browser storage could not save this upload.', 5000);
     } catch (err) {
+        if (external) throw err;
         setStatus('Error: ' + err.message, 'error');
     }
 }
@@ -6264,7 +6258,9 @@ function applyHashFilters(params) {
 // Load instance from URL on page load
 (function() {
     var params = parseHashParams();
-    if (params.instance) {
+    if (params.url !== undefined || params.from !== undefined) {
+        modelImport.load(params);
+    } else if (params.instance) {
         // Save filter params before loadInstanceFromUrl overwrites the hash
         var savedParams = params;
         loadInstanceFromUrl(params.instance).then(function() {
@@ -6274,7 +6270,9 @@ function applyHashFilters(params) {
     // Handle hash changes while on the same page (e.g. nav search)
     window.addEventListener('hashchange', function() {
         var p = parseHashParams();
-        if (p.instance) {
+        if (p.url !== undefined || p.from !== undefined) {
+            location.reload();
+        } else if (p.instance) {
             var saved = p;
             loadInstanceFromUrl(p.instance).then(function() {
                 applyHashFilters(saved);
