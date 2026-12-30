@@ -5630,3 +5630,36 @@ body.con-marquee-active * {
 
 .type-tag[data-type="covering knapsack"],
 .constraint-type-tag[data-type="covering knapsack"] { background: rgba(239, 68, 68, 0.15); color: #f87171; }
+
+.scip-only :is([data-solver="highs"], #presolve-btn, #solve-lp-btn:not(.active),
+               #root-cuts-btn, .constraints-toolbar) {
+    display: none;
+}
+#nl-info {
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+#objective-formulation {
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+#objective-formulation summary { display: flex; align-items: center; cursor: pointer; color: var(--text); }
+#objective-formulation:not([open]) .chevron { transform: rotate(-90deg); }
+#objective-explanation { margin: 10px 0; line-height: 1.5; }
+.objective-pair {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 18px;
+    align-items: baseline;
+}
+#objective, .objective-pair .constraint-expr { overflow-x: auto; }
+#objective-row .constraint-bound { margin-left: 0.5em; }
+@media (max-width: 560px) {
+    .objective-pair { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}

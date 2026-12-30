@@ -1,4 +1,5 @@
 pub mod model;
+mod nonlinear;
 pub mod tableau;
 
 use model::{
@@ -195,6 +196,7 @@ fn build_model_response_from_numnom(
     let mut constraints = Vec::with_capacity(num_rows);
     for i in 0..num_rows {
         constraints.push(Constraint {
+            expression: None,
             name: m.row_names[i].clone(),
             lower: finite_or_none(m.row_lower[i]),
             upper: finite_or_none(m.row_upper[i]),
@@ -258,7 +260,7 @@ fn extract_model_data_scip(path: &str, original_name: &str) -> Result<ModelRespo
         let num_conss = scip_sys::SCIPgetNOrigConss(scip) as usize;
         let conss_ptr = scip_sys::SCIPgetOrigConss(scip);
 
-        let scip_vars = std::slice::from_raw_parts(vars_ptr, num_vars);
+        let scip_vars = if num_vars == 0 { &[] } else { std::slice::from_raw_parts(vars_ptr, num_vars) };
         let mut var_ptr_to_idx: std::collections::HashMap<*mut scip_sys::SCIP_VAR, usize> =
             std::collections::HashMap::with_capacity(num_vars);
 
@@ -290,15 +292,43 @@ fn extract_model_data_scip(path: &str, original_name: &str) -> Result<ModelRespo
             });
         }
 
-        let scip_conss = std::slice::from_raw_parts(conss_ptr, num_conss);
+        let scip_conss = if num_conss == 0 { &[] } else { std::slice::from_raw_parts(conss_ptr, num_conss) };
         let mut constraints = Vec::new();
         let mut num_nz = 0usize;
 
         for &cons in scip_conss {
-            // Use generic constraint API that works across all handler types
+            let handler = CStr::from_ptr(scip_sys::SCIPconshdlrGetName(scip_sys::SCIPconsGetHdlr(cons)));
+            if handler.to_bytes() == b"nonlinear" {
+                let (nodes, support) = match nonlinear::extract(cons, &var_ptr_to_idx) {
+                    Ok(result) => result,
+                    Err(error) => {
+                        scip_sys::SCIPfree(&mut scip);
+                        return Err(error);
+                    }
+                };
+                num_nz += support;
+                constraints.push(Constraint {
+                    name: CStr::from_ptr(scip_sys::SCIPconsGetName(cons)).to_string_lossy().into_owned(),
+                    lower: finite_or_none(scip_sys::SCIPgetLhsNonlinear(cons)),
+                    upper: finite_or_none(scip_sys::SCIPgetRhsNonlinear(cons)),
+                    expression: Some(nodes),
+                    terms: Vec::new(),
+                });
+                continue;
+            }
             let mut nvars_int: c_int = 0;
             let mut success: u32 = 0;
             scip_sys::SCIPgetConsNVars(scip, cons, &mut nvars_int, &mut success);
+            if success != 0 && nvars_int == 0 && handler.to_bytes() == b"linear" {
+                constraints.push(Constraint {
+                    name: CStr::from_ptr(scip_sys::SCIPconsGetName(cons)).to_string_lossy().into_owned(),
+                    lower: finite_or_none(scip_sys::SCIPgetLhsLinear(scip, cons)),
+                    upper: finite_or_none(scip_sys::SCIPgetRhsLinear(scip, cons)),
+                    expression: None,
+                    terms: Vec::new(),
+                });
+                continue;
+            }
             if success == 0 || nvars_int <= 0 {
                 continue;
             }
@@ -345,11 +375,23 @@ fn extract_model_data_scip(path: &str, original_name: &str) -> Result<ModelRespo
 
             num_nz += terms.len();
             constraints.push(Constraint {
+                expression: None,
                 name: cons_name,
                 lower: lhs.and_then(|v| finite_or_none(v)),
                 upper: rhs.and_then(|v| finite_or_none(v)),
                 terms,
             });
+        }
+
+        // Never present a partial nonlinear formulation as the complete model.
+        let nonlinear_model = path.to_ascii_lowercase().ends_with(".nl")
+            || constraints.iter().any(|row| row.expression.is_some());
+        if nonlinear_model && constraints.len() != num_conss {
+            scip_sys::SCIPfree(&mut scip);
+            return Err(format!(
+                "Cannot inspect all model constraints ({} of {num_conss} supported)",
+                constraints.len()
+            ));
         }
 
         let obj_sense = match scip_sys::SCIPgetObjsense(scip) {
@@ -526,6 +568,7 @@ pub fn extract_presolved_model_data_scip_with_export(
             original_constraint_names.push(original_names.get(&cons).cloned());
             num_nz += terms.len();
             constraints.push(Constraint {
+                expression: None,
                 name: cons_name,
                 lower: lhs.and_then(|v| finite_or_none(v)),
                 upper: rhs.and_then(|v| finite_or_none(v)),
@@ -628,6 +671,7 @@ pub fn extract_presolved_model_data(
             .collect();
 
         constraints.push(Constraint {
+            expression: None,
             name: format!("R{}", i),
             lower: finite_or_none(row_lower[i]),
             upper: finite_or_none(row_upper[i]),

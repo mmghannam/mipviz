@@ -11,7 +11,9 @@ A web tool for exploring the structure of Mixed-Integer Programming (MIP) instan
 ## Features
 
 ### Model Viewer
-- **Upload & parse** MPS and LP files (including `.gz` and `.xz` compressed)
+- **Upload & parse** MPS, LP and AMPL NL files (including `.gz` and `.xz` compressed)
+- **Quadratic LP** files (`.lp` and `.lp.gz`) support inspection and SCIP solving. Use bracketed terms such as `y + [ x^2 + 2 x * z ] <= 4` in constraints and `y + [ 2 x^2 ] / 2` in objectives. For general nonlinear functions, use AMPL NL.
+- **AMPL NL** uploads (`.nl` and `.nl.gz`) support nonlinear constraint inspection, variable filtering and solving with SCIP. For NL and quadratic LP models, the Objective section combines linear and nonlinear terms. Expand **How SCIP models this objective** to inspect the auxiliary variable and linking constraint. The **nonlinear** filter and constraint counts exclude this linking row.
 - **Instance bank** with 1000+ pre-loaded MIPLIB instances
 - **Constraint & variable inspection** with LaTeX rendering
 - **Coefficient range** analysis (objective, bounds, matrix, RHS)

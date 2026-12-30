@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/shepherd.js@11.2.0/dist/css/shepherd.css"/>
-    <link rel="stylesheet" href="./style.css?v=102">
+    <link rel="stylesheet" href="./style.css?v=104">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -63,9 +63,9 @@
                         </svg>
                     </div>
                     <p class="drop-text">Drop your instance file here</p>
-                    <p class="drop-subtext">.mps &middot; .lp &middot; .mps.gz &middot; .lp.gz &middot; .mps.xz &middot; .lp.xz</p>
+                    <p class="drop-subtext">.mps &middot; .lp &middot; .nl &middot; gzip and XZ supported</p>
                     <label class="file-label">
-                        <input type="file" id="file-input" accept=".mps,.lp,.gz,.xz">
+                        <input type="file" id="file-input" accept=".mps,.lp,.nl,.gz,.xz">
                         <span>or choose a file</span>
                     </label>
                 </div>
@@ -124,6 +124,7 @@
                 <button id="presolve-btn" class="btn-ghost">Presolve</button>
                 <button id="solve-lp-btn" class="btn-ghost">Solve LP</button>
                 <button id="root-cuts-btn" class="btn-ghost hidden" title="Extract root-node cuts from the active solver">+ Cuts</button>
+                <button id="math-toggle" class="btn-ghost hidden">LaTeX</button>
                 <button id="solve-mip-btn" class="btn-ghost">Solve MIP</button>
                 <a id="matrix-btn" class="btn-ghost hidden" target="_blank" rel="noopener">Matrix</a>
                 <a id="conflict-btn" class="btn-ghost hidden" target="_blank" rel="noopener">Conflict Graph</a>
@@ -133,6 +134,7 @@
                 <button id="tour-btn-results" class="btn-ghost tour-btn" title="Press T">Tour (t)</button>
             </div>
 
+            <p id="nl-info" class="hidden"></p>
             <!-- Active filter indicator -->
             <div id="active-filter-pill" class="active-filter-pill hidden"></div>
 
@@ -186,6 +188,14 @@
             <details class="collapsible">
                 <summary class="section-header"><h3>Objective</h3><span class="chevron"></span></summary>
                 <div id="objective" class="objective-expr constraint-expr"></div>
+                <details id="objective-formulation" hidden>
+                    <summary>How SCIP models this objective<span class="chevron"></span></summary>
+                    <p id="objective-explanation"></p>
+                    <div class="objective-pair">
+                        <span>SCIP objective</span><div id="solver-objective" class="constraint-expr"></div>
+                        <span>Linking constraint</span><div id="objective-row" class="constraint-expr"></div>
+                    </div>
+                </details>
             </details>
 
             <!-- Variables -->
@@ -286,12 +296,12 @@
     <script src="./mipviz_wasm.js" onload="window.__wasmAvailable=true" onerror=""></script>
     <script src="./theme.js?v=1"></script>
     <script src="./config.js?v=1"></script>
-    <script src="./api.js?v=6"></script>
+    <script src="./api.js?v=7"></script>
     <script src="./marked.min.js"></script>
     <script src="./nav-search.js?v=2"></script>
     <script src="./vendor/xz-decompress-0.2.3.min.js"></script>
     <script src="./external-import.js?v=2"></script>
-    <script src="./app.js?v=95"></script>
+    <script src="./app.js?v=97"></script>
     <script src="./tableau-gmi.js?v=1"></script>
     <script src="./tableau.js?v=12"></script>
     <script src="./tableau-gmi-ui.js?v=1"></script>

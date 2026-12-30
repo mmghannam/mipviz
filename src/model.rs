@@ -37,7 +37,20 @@ pub struct Variable {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ExprNode {
+    Var(usize),
+    Value(f64),
+    Sum { constant: f64, terms: Vec<(f64, usize)> },
+    Product { coefficient: f64, factors: Vec<usize> },
+    Pow { base: usize, exponent: f64 },
+    Unary { op: String, arg: usize },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Constraint {
+    /// Child indices refer to earlier nodes. The last node is the root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<Vec<ExprNode>>,
     pub name: String,
     pub lower: Option<f64>,
     pub upper: Option<f64>,

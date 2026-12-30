@@ -1,4 +1,4 @@
-// Web Worker for MIP solving — runs HiGHS in background thread
+// Web Worker for MIP solving — runs SCIP or HiGHS in background thread
 // Log lines stream back via postMessage({type: 'log', line: ...})
 
 importScripts('mipviz_wasm.js');
@@ -19,7 +19,11 @@ onmessage = function(e) {
 
     // Write file to Emscripten FS
     const name = fileName.toLowerCase().replace(/\.gz$/, '');
-    const path = name.endsWith('.mps') ? '/tmp/solve.mps' : '/tmp/solve.lp';
+    if (name.endsWith('.nl') && solver !== 'scip') {
+        postMessage({ type: 'error', message: 'NL models require SCIP' });
+        return;
+    }
+    const path = name.endsWith('.nl') ? '/tmp/solve.nl' : name.endsWith('.mps') ? '/tmp/solve.mps' : '/tmp/solve.lp';
     Module.FS.writeFile(path, new Uint8Array(fileBytes));
 
     // Allocate path

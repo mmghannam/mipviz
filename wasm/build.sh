@@ -18,6 +18,8 @@ WASM_LIB="$TARGET_DIR/libmipviz_wasm.a"
 echo "SCIP lib dir: $SCIP_LIB_DIR"
 ls "$SCIP_LIB_DIR"/ 2>/dev/null || echo "Warning: SCIP lib dir not found"
 
+# SCIP's LP reader keeps multiple 64 KiB name buffers on the stack.
+# Leave room for nested reader and solver calls in both browser workers.
 echo "Linking with emcc..."
 mkdir -p "$SCRIPT_DIR/dist"
 emcc \
@@ -30,6 +32,7 @@ emcc \
     -o "$SCRIPT_DIR/dist/mipviz_wasm.js" \
     -sMODULARIZE=1 \
     -sEXPORT_NAME=MipVizWasm \
+    -sSTACK_SIZE=4194304 \
     -sALLOW_MEMORY_GROWTH=1 \
     -sEXPORTED_FUNCTIONS='["_mipviz_alloc","_mipviz_free","_mipviz_parse_model","_mipviz_parse_model_scip","_mipviz_presolve_model","_mipviz_presolve_model_scip","_mipviz_get_reductions","_mipviz_get_reductions_cub","_mipviz_get_cliques","_mipviz_get_cliques_highs","_mipviz_get_cliques_scip","_mipviz_get_symmetry_scip","_mipviz_solve_root_lp","_mipviz_explore_tableau","_mipviz_solve_lp_with_extra_rows","_mipviz_solve_mip","_mipviz_solve_mip_scip","_mipviz_solve_constraint_subset","_mipviz_get_root_cuts","_mipviz_get_root_cuts_scip","_mipviz_result_ptr","_mipviz_result_len","_mipviz_free_result","_malloc","_free"]' \
     -sEXPORTED_RUNTIME_METHODS='["ccall","cwrap","FS","UTF8ToString","stringToUTF8","lengthBytesUTF8","HEAPU8"]' \

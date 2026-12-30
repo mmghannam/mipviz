@@ -57,17 +57,14 @@ const API = (() => {
 
     async function parseModel(file) {
         await ensureReady();
-        const buffer = await file.arrayBuffer();
-        let text;
-        if (file.name.toLowerCase().endsWith('.gz')) {
-            text = await decompressGzip(buffer);
-        } else {
-            text = new TextDecoder().decode(buffer);
-        }
-
-        const isMps = inputFilename(file) === 'input.mps';
-        const path = isMps ? null : writeToVFS(new TextEncoder().encode(text), inputFilename(file));
-        const data = writeString(isMps ? text : path);
+        const filename = inputFilename(file);
+        const isMps = filename === 'input.mps';
+        const stream = file.name.toLowerCase().endsWith('.gz')
+            ? file.stream().pipeThrough(new DecompressionStream('gzip')) : file.stream();
+        const response = new Response(stream);
+        // Binary NL records must never be round-tripped through UTF-8.
+        const path = isMps ? null : writeToVFS(await response.arrayBuffer(), filename);
+        const data = writeString(isMps ? await response.text() : path);
         const name = writeString(file.name);
         let status;
         try {
@@ -81,6 +78,19 @@ const API = (() => {
 
         const result = readResult();
         if (status !== 0) throw new Error(result.error || 'Parse failed');
+        // Reuse the viewer's variable links and incidence filters without
+        // assigning a fictitious linear coefficient to nonlinear occurrences.
+        for (const row of result.constraints) {
+            if (!row.expression) continue;
+            const support = new Set();
+            for (const node of row.expression) {
+                if (node.Var !== undefined) support.add(node.Var);
+            }
+            row.terms = Array.from(support, i => ({
+                var_index: i, var_name: result.variables[i].name,
+                var_type: result.variables[i].var_type, coeff: null
+            }));
+        }
         return result;
     }
 
