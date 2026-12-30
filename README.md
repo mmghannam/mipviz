@@ -11,7 +11,9 @@ A web tool for exploring the structure of Mixed-Integer Programming (MIP) instan
 ## Features
 
 ### Model Viewer
-- **Upload & parse** MPS, LP and AMPL NL files (including `.gz` and `.xz` compressed)
+- **Upload & parse** MPS, LP, AMPL NL and QS files (including `.gz` and `.xz` compressed)
+- **Sparse QUBO** uploads (`.qs`, `.qs.gz`, `.qs.xz`) use the one-based Zimpl/BiqMac upper triangle. MIPViz converts them locally to quadratic LP for SCIP, preserving `# ObjectiveOffset` and counting off-diagonal entries twice in the binary quadratic objective.
+- **Objective → Matrix** shows symmetric Q in xᵀQx + cᵀx + d. Hover or select a cell to inspect the full term. For example, 6xy contributes 3 to each mirrored cell. QS files retain their original diagonal.
 - **Quadratic LP** files (`.lp` and `.lp.gz`) support inspection and SCIP solving. Use bracketed terms such as `y + [ x^2 + 2 x * z ] <= 4` in constraints and `y + [ 2 x^2 ] / 2` in objectives. For general nonlinear functions, use AMPL NL.
 - **AMPL NL** uploads (`.nl` and `.nl.gz`) support nonlinear constraint inspection, variable filtering and solving with SCIP. For NL and quadratic LP models, the Objective section combines linear and nonlinear terms. Expand **How SCIP models this objective** to inspect the auxiliary variable and linking constraint. The **nonlinear** filter and constraint counts exclude this linking row.
 - **Instance bank** with 1000+ pre-loaded MIPLIB instances
@@ -25,6 +27,7 @@ A web tool for exploring the structure of Mixed-Integer Programming (MIP) instan
 
 ### Presolve & Analysis
 - **Presolve** via SCIP or HiGHS with original vs presolved comparison
+- **Nonlinear presolve** uses SCIP for AMPL NL and quadratic LP uploads. Inspect fixed and eliminated variables, compare linked rows and bounds with **diff**, or download the presolved formulation as a SCIP `.cip` file. **Original** restores the upload. Solving always uses the original file.
 - **Cliques & implications** extraction from presolve
 - **Symmetry detection** showing generators, components, and group size (SCIP)
 - **LP relaxation** and **MIP solving** with real-time log streaming

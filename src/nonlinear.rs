@@ -62,3 +62,32 @@ pub(super) unsafe fn extract(
         Ok((nodes, support.len()))
     }
 }
+
+/// SCIP 9's transformed CIP writer omits the original problem's offset.
+/// CIP reads Scale * (linear objective + Offset), so use the signed scale
+/// to put the complete external constant back in the file's units.
+pub(super) fn set_cip_offset(path: &std::path::Path, offset: f64) -> Result<(), String> {
+    let mut bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut pos = 0;
+    for line in bytes.split_inclusive(|&byte| byte == b'\n') {
+        if line.starts_with(b"  Sense ") {
+            let start = pos + line.len();
+            let next = &bytes[start..];
+            let len = if next.starts_with(b"  Offset ") {
+                next.iter()
+                    .position(|&b| b == b'\n')
+                    .ok_or("Incomplete CIP offset")?
+                    + 1
+            } else {
+                0
+            };
+            bytes.splice(
+                start..start + len,
+                format!("  Offset           : {offset:+}\n").bytes(),
+            );
+            return std::fs::write(path, bytes).map_err(|e| e.to_string());
+        }
+        pos += line.len();
+    }
+    Err("CIP objective header not found".into())
+}

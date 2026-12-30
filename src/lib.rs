@@ -1,5 +1,6 @@
 pub mod model;
 mod nonlinear;
+mod native_row;
 pub mod tableau;
 
 use model::{
@@ -133,6 +134,7 @@ fn build_model_response(
         variables,
         constraints,
         parse_time_ms: None,
+        presolve: None,
         original_constraint_names: None,
         original_variable_names: None,
     }
@@ -196,6 +198,7 @@ fn build_model_response_from_numnom(
     let mut constraints = Vec::with_capacity(num_rows);
     for i in 0..num_rows {
         constraints.push(Constraint {
+            native: None,
             expression: None,
             name: m.row_names[i].clone(),
             lower: finite_or_none(m.row_lower[i]),
@@ -235,6 +238,157 @@ pub fn extract_model_data(path: &str, original_name: &str) -> Result<ModelRespon
     }
 
     extract_model_data_scip(path, original_name)
+}
+
+/// Extract one SCIP constraint in the same variable space as the displayed model.
+unsafe fn scip_row(
+    scip: *mut scip_sys::SCIP,
+    cons: *mut scip_sys::SCIP_CONS,
+    var_ptr_to_idx: &std::collections::HashMap<*mut scip_sys::SCIP_VAR, usize>,
+    variables: &[Variable],
+    transformed: bool,
+    preserve_native: bool,
+) -> Result<Option<(Constraint, usize)>, String> {
+    unsafe {
+        let handler = CStr::from_ptr(scip_sys::SCIPconshdlrGetName(scip_sys::SCIPconsGetHdlr(
+            cons,
+        )));
+        if handler.to_bytes() == b"nonlinear" {
+            let (nodes, support) = nonlinear::extract(cons, var_ptr_to_idx)?;
+            return Ok(Some((
+                Constraint {
+                    name: CStr::from_ptr(scip_sys::SCIPconsGetName(cons))
+                        .to_string_lossy()
+                        .into_owned(),
+                    lower: finite_or_none(scip_sys::SCIPgetLhsNonlinear(cons)),
+                    upper: finite_or_none(scip_sys::SCIPgetRhsNonlinear(cons)),
+                    native: None,
+                    expression: Some(nodes),
+                    terms: Vec::new(),
+                },
+                support,
+            )));
+        }
+        let unavailable = || {
+            if preserve_native {
+                native_row::extract(scip, cons, var_ptr_to_idx, transformed)
+            } else {
+                Ok(None)
+            }
+        };
+        if preserve_native
+            && !matches!(
+                handler.to_bytes(),
+                b"linear" | b"setppc" | b"logicor" | b"knapsack" | b"varbound"
+            )
+        {
+            return native_row::extract(scip, cons, var_ptr_to_idx, transformed);
+        }
+        let mut nvars_int: c_int = 0;
+        let mut success: u32 = 0;
+        scip_sys::SCIPgetConsNVars(scip, cons, &mut nvars_int, &mut success);
+        if success != 0 && nvars_int == 0 && handler.to_bytes() == b"linear" {
+            return Ok(Some((
+                Constraint {
+                    name: CStr::from_ptr(scip_sys::SCIPconsGetName(cons))
+                        .to_string_lossy()
+                        .into_owned(),
+                    lower: finite_or_none(scip_sys::SCIPgetLhsLinear(scip, cons)),
+                    upper: finite_or_none(scip_sys::SCIPgetRhsLinear(scip, cons)),
+                    native: None,
+                    expression: None,
+                    terms: Vec::new(),
+                },
+                0,
+            )));
+        }
+        if success == 0 || nvars_int <= 0 {
+            return unavailable();
+        }
+        let nvars = nvars_int as usize;
+
+        let mut cvars_buf: Vec<*mut scip_sys::SCIP_VAR> = vec![std::ptr::null_mut(); nvars];
+        success = 0;
+        scip_sys::SCIPgetConsVars(scip, cons, cvars_buf.as_mut_ptr(), nvars_int, &mut success);
+        if success == 0 {
+            return unavailable();
+        }
+
+        let mut cvals_buf: Vec<f64> = vec![0.0; nvars];
+        success = 0;
+        scip_sys::SCIPgetConsVals(scip, cons, cvals_buf.as_mut_ptr(), nvars_int, &mut success);
+        if success == 0 {
+            return unavailable();
+        }
+
+        success = 0;
+        let lhs = scip_sys::SCIPconsGetLhs(scip, cons, &mut success);
+        let lhs = if success != 0 { Some(lhs) } else { None };
+
+        success = 0;
+        let rhs = scip_sys::SCIPconsGetRhs(scip, cons, &mut success);
+        let rhs = if success != 0 { Some(rhs) } else { None };
+
+        let mut shift = 0.0;
+        if transformed && cvars_buf.iter().any(|v| !var_ptr_to_idx.contains_key(v)) {
+            // In particular, set packing and logic-or may contain negated columns.
+            let mut required = 0;
+            loop {
+                let capacity = cvars_buf.len() as c_int;
+                let rc = scip_sys::SCIPgetProbvarLinearSum(
+                    scip,
+                    cvars_buf.as_mut_ptr(),
+                    cvals_buf.as_mut_ptr(),
+                    &mut nvars_int,
+                    capacity,
+                    &mut shift,
+                    &mut required,
+                    1,
+                );
+                if rc != scip_sys::SCIP_Retcode_SCIP_OKAY {
+                    return Err("Cannot resolve presolved columns".into());
+                }
+                if required <= capacity {
+                    break;
+                }
+                cvars_buf.resize(required as usize, std::ptr::null_mut());
+                cvals_buf.resize(required as usize, 0.0);
+            }
+        }
+        let nvars = nvars_int as usize;
+        let cons_name = CStr::from_ptr(scip_sys::SCIPconsGetName(cons))
+            .to_string_lossy()
+            .into_owned();
+
+        let mut terms = Vec::with_capacity(nvars);
+        for j in 0..nvars {
+            if let Some(&var_idx) = var_ptr_to_idx.get(&cvars_buf[j]) {
+                let v = &variables[var_idx];
+                terms.push(Term {
+                    var_index: var_idx,
+                    var_name: v.name.clone(),
+                    var_type: v.var_type,
+                    coeff: cvals_buf[j],
+                });
+            }
+        }
+
+        if transformed && terms.len() != nvars {
+            return unavailable();
+        }
+        let support = terms.len();
+        Ok(Some((
+            Constraint {
+                native: None,
+                expression: None,
+                name: cons_name,
+                lower: lhs.and_then(finite_or_none).map(|v| v - shift),
+                upper: rhs.and_then(finite_or_none).map(|v| v - shift),
+                terms,
+            },
+            support,
+        )))
+    }
 }
 
 fn extract_model_data_scip(path: &str, original_name: &str) -> Result<ModelResponse, String> {
@@ -296,96 +450,25 @@ fn extract_model_data_scip(path: &str, original_name: &str) -> Result<ModelRespo
         let mut constraints = Vec::new();
         let mut num_nz = 0usize;
 
+        let nonlinear_model = path.to_ascii_lowercase().ends_with(".nl")
+            || scip_conss.iter().any(|&cons| {
+                CStr::from_ptr(scip_sys::SCIPconshdlrGetName(scip_sys::SCIPconsGetHdlr(cons))).to_bytes() == b"nonlinear"
+            });
         for &cons in scip_conss {
-            let handler = CStr::from_ptr(scip_sys::SCIPconshdlrGetName(scip_sys::SCIPconsGetHdlr(cons)));
-            if handler.to_bytes() == b"nonlinear" {
-                let (nodes, support) = match nonlinear::extract(cons, &var_ptr_to_idx) {
-                    Ok(result) => result,
-                    Err(error) => {
-                        scip_sys::SCIPfree(&mut scip);
-                        return Err(error);
-                    }
-                };
-                num_nz += support;
-                constraints.push(Constraint {
-                    name: CStr::from_ptr(scip_sys::SCIPconsGetName(cons)).to_string_lossy().into_owned(),
-                    lower: finite_or_none(scip_sys::SCIPgetLhsNonlinear(cons)),
-                    upper: finite_or_none(scip_sys::SCIPgetRhsNonlinear(cons)),
-                    expression: Some(nodes),
-                    terms: Vec::new(),
-                });
-                continue;
-            }
-            let mut nvars_int: c_int = 0;
-            let mut success: u32 = 0;
-            scip_sys::SCIPgetConsNVars(scip, cons, &mut nvars_int, &mut success);
-            if success != 0 && nvars_int == 0 && handler.to_bytes() == b"linear" {
-                constraints.push(Constraint {
-                    name: CStr::from_ptr(scip_sys::SCIPconsGetName(cons)).to_string_lossy().into_owned(),
-                    lower: finite_or_none(scip_sys::SCIPgetLhsLinear(scip, cons)),
-                    upper: finite_or_none(scip_sys::SCIPgetRhsLinear(scip, cons)),
-                    expression: None,
-                    terms: Vec::new(),
-                });
-                continue;
-            }
-            if success == 0 || nvars_int <= 0 {
-                continue;
-            }
-            let nvars = nvars_int as usize;
-
-            let mut cvars_buf: Vec<*mut scip_sys::SCIP_VAR> = vec![std::ptr::null_mut(); nvars];
-            success = 0;
-            scip_sys::SCIPgetConsVars(scip, cons, cvars_buf.as_mut_ptr(), nvars_int, &mut success);
-            if success == 0 {
-                continue;
-            }
-
-            let mut cvals_buf: Vec<f64> = vec![0.0; nvars];
-            success = 0;
-            scip_sys::SCIPgetConsVals(scip, cons, cvals_buf.as_mut_ptr(), nvars_int, &mut success);
-            if success == 0 {
-                continue;
-            }
-
-            success = 0;
-            let lhs = scip_sys::SCIPconsGetLhs(scip, cons, &mut success);
-            let lhs = if success != 0 { Some(lhs) } else { None };
-
-            success = 0;
-            let rhs = scip_sys::SCIPconsGetRhs(scip, cons, &mut success);
-            let rhs = if success != 0 { Some(rhs) } else { None };
-
-            let cons_name = CStr::from_ptr(scip_sys::SCIPconsGetName(cons))
-                .to_string_lossy()
-                .into_owned();
-
-            let mut terms = Vec::with_capacity(nvars);
-            for j in 0..nvars {
-                if let Some(&var_idx) = var_ptr_to_idx.get(&cvars_buf[j]) {
-                    let v = &variables[var_idx];
-                    terms.push(Term {
-                        var_index: var_idx,
-                        var_name: v.name.clone(),
-                        var_type: v.var_type,
-                        coeff: cvals_buf[j],
-                    });
+            match scip_row(scip, cons, &var_ptr_to_idx, &variables, false, nonlinear_model) {
+                Ok(Some((row, support))) => {
+                    num_nz += support;
+                    constraints.push(row);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    scip_sys::SCIPfree(&mut scip);
+                    return Err(error);
                 }
             }
-
-            num_nz += terms.len();
-            constraints.push(Constraint {
-                expression: None,
-                name: cons_name,
-                lower: lhs.and_then(|v| finite_or_none(v)),
-                upper: rhs.and_then(|v| finite_or_none(v)),
-                terms,
-            });
         }
 
         // Never present a partial nonlinear formulation as the complete model.
-        let nonlinear_model = path.to_ascii_lowercase().ends_with(".nl")
-            || constraints.iter().any(|row| row.expression.is_some());
         if nonlinear_model && constraints.len() != num_conss {
             scip_sys::SCIPfree(&mut scip);
             return Err(format!(
@@ -417,7 +500,8 @@ pub fn extract_presolved_model_data_scip(
     extract_presolved_model_data_scip_with_export(path, original_name, None)
 }
 
-/// Export from the same SCIP state used to construct the displayed presolved model.
+/// Export the displayed SCIP state. NL and nonlinear LP inputs use a .cip
+/// extension instead of .mps to preserve the nonlinear constraints.
 pub fn extract_presolved_model_data_scip_with_export(
     path: &str,
     original_name: &str,
@@ -440,21 +524,47 @@ pub fn extract_presolved_model_data_scip_with_export(
             return Err(format!("SCIP failed to read problem (code {})", ret));
         }
 
+        let nonlinear_model = path.to_ascii_lowercase().ends_with(".nl")
+            || (0..scip_sys::SCIPgetNOrigConss(scip) as usize).any(|i| {
+                let cons = *scip_sys::SCIPgetOrigConss(scip).add(i);
+                CStr::from_ptr(scip_sys::SCIPconshdlrGetName(scip_sys::SCIPconsGetHdlr(cons))).to_bytes() == b"nonlinear"
+            });
         let ret = scip_sys::SCIPpresolve(scip);
         if ret != scip_sys::SCIP_Retcode_SCIP_OKAY {
             scip_sys::SCIPfree(&mut scip);
             return Err(format!("SCIP presolve failed (code {})", ret));
         }
 
+        let mut optimum = None;
+        if nonlinear_model {
+            match scip_sys::SCIPgetStatus(scip) {
+                scip_sys::SCIP_Status_SCIP_STATUS_UNKNOWN
+                    if scip_sys::SCIPgetStage(scip) == scip_sys::SCIP_Stage_SCIP_STAGE_PRESOLVED => {}
+                scip_sys::SCIP_Status_SCIP_STATUS_OPTIMAL => {
+                    optimum = Some(scip_sys::SCIPgetPrimalbound(scip));
+                }
+                status => {
+                    let reason = match status {
+                        scip_sys::SCIP_Status_SCIP_STATUS_INFEASIBLE => "infeasible",
+                        scip_sys::SCIP_Status_SCIP_STATUS_UNBOUNDED => "unbounded",
+                        scip_sys::SCIP_Status_SCIP_STATUS_INFORUNBD => "infeasible or unbounded",
+                        _ => "interrupted",
+                    };
+                    scip_sys::SCIPfree(&mut scip);
+                    return Err(format!("SCIP presolve: {reason}"));
+                }
+            }
+        }
         let num_vars = scip_sys::SCIPgetNVars(scip) as usize;
         let vars_ptr = scip_sys::SCIPgetVars(scip);
         let num_conss = scip_sys::SCIPgetNConss(scip) as usize;
         let conss_ptr = scip_sys::SCIPgetConss(scip);
 
-        let scip_vars = std::slice::from_raw_parts(vars_ptr, num_vars);
+        let scip_vars = if num_vars == 0 { &[] } else { std::slice::from_raw_parts(vars_ptr, num_vars) };
         let mut var_ptr_to_idx: std::collections::HashMap<*mut scip_sys::SCIP_VAR, usize> =
             std::collections::HashMap::with_capacity(num_vars);
 
+        let mut eliminated = Vec::new();
         let mut original_var_names = std::collections::HashMap::new();
         let orig_vars = scip_sys::SCIPgetOrigVars(scip);
         for i in 0..scip_sys::SCIPgetNOrigVars(scip) as usize {
@@ -462,6 +572,11 @@ pub fn extract_presolved_model_data_scip_with_export(
             let mut transformed = std::ptr::null_mut();
             let ret = scip_sys::SCIPgetTransformedVar(scip, orig, &mut transformed);
             if ret == scip_sys::SCIP_Retcode_SCIP_OKAY && !transformed.is_null() {
+                if nonlinear_model && scip_sys::SCIPvarGetProbindex(transformed) < 0 {
+                    let lb = scip_sys::SCIPvarGetLbGlobal(transformed);
+                    let ub = scip_sys::SCIPvarGetUbGlobal(transformed);
+                    eliminated.push((i, (lb == ub).then_some(lb)));
+                }
                 original_var_names.insert(transformed,
                     CStr::from_ptr(scip_sys::SCIPvarGetName(orig)).to_string_lossy().into_owned());
             }
@@ -469,6 +584,8 @@ pub fn extract_presolved_model_data_scip_with_export(
         let original_variable_names = scip_vars.iter()
             .map(|var| original_var_names.get(var).cloned()).collect();
 
+        // SCIP stores the transformed objective in scaled minimization units.
+        let scale = scip_sys::SCIPgetObjsense(scip) as f64 * scip_sys::SCIPgetTransObjscale(scip);
         let mut variables = Vec::with_capacity(num_vars);
         for (i, &var) in scip_vars.iter().enumerate() {
             var_ptr_to_idx.insert(var, i);
@@ -478,7 +595,7 @@ pub fn extract_presolved_model_data_scip_with_export(
                 .into_owned();
             let lb = scip_sys::SCIPvarGetLbGlobal(var);
             let ub = scip_sys::SCIPvarGetUbGlobal(var);
-            let obj = scip_sys::SCIPvarGetObj(var);
+            let obj = scale * scip_sys::SCIPvarGetObj(var);
             let vtype = scip_sys::SCIPvarGetType(var);
 
             let var_type = match vtype {
@@ -512,82 +629,55 @@ pub fn extract_presolved_model_data_scip_with_export(
         }
         let mut original_constraint_names = Vec::new();
 
-        let scip_conss = std::slice::from_raw_parts(conss_ptr, num_conss);
+        let scip_conss = if num_conss == 0 { &[] } else { std::slice::from_raw_parts(conss_ptr, num_conss) };
         let mut constraints = Vec::new();
         let mut num_nz = 0usize;
 
         for &cons in scip_conss {
-            // Use generic constraint API that works across all handler types
-            let mut nvars_int: c_int = 0;
-            let mut success: u32 = 0;
-            scip_sys::SCIPgetConsNVars(scip, cons, &mut nvars_int, &mut success);
-            if success == 0 || nvars_int <= 0 {
-                continue;
-            }
-            let nvars = nvars_int as usize;
-
-            let mut cvars_buf: Vec<*mut scip_sys::SCIP_VAR> = vec![std::ptr::null_mut(); nvars];
-            success = 0;
-            scip_sys::SCIPgetConsVars(scip, cons, cvars_buf.as_mut_ptr(), nvars_int, &mut success);
-            if success == 0 {
-                continue;
-            }
-
-            let mut cvals_buf: Vec<f64> = vec![0.0; nvars];
-            success = 0;
-            scip_sys::SCIPgetConsVals(scip, cons, cvals_buf.as_mut_ptr(), nvars_int, &mut success);
-            if success == 0 {
-                continue;
-            }
-
-            success = 0;
-            let lhs = scip_sys::SCIPconsGetLhs(scip, cons, &mut success);
-            let lhs = if success != 0 { Some(lhs) } else { None };
-
-            success = 0;
-            let rhs = scip_sys::SCIPconsGetRhs(scip, cons, &mut success);
-            let rhs = if success != 0 { Some(rhs) } else { None };
-
-            let cons_name = CStr::from_ptr(scip_sys::SCIPconsGetName(cons))
-                .to_string_lossy()
-                .into_owned();
-
-            let mut terms = Vec::with_capacity(nvars);
-            for j in 0..nvars {
-                if let Some(&var_idx) = var_ptr_to_idx.get(&cvars_buf[j]) {
-                    let v = &variables[var_idx];
-                    terms.push(Term {
-                        var_index: var_idx,
-                        var_name: v.name.clone(),
-                        var_type: v.var_type,
-                        coeff: cvals_buf[j],
-                    });
+            match scip_row(scip, cons, &var_ptr_to_idx, &variables, true, nonlinear_model) {
+                Ok(Some((row, support))) => {
+                    num_nz += support;
+                    constraints.push(row);
+                    original_constraint_names.push(original_names.get(&cons).cloned());
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    scip_sys::SCIPfree(&mut scip);
+                    return Err(error);
                 }
             }
-
-            original_constraint_names.push(original_names.get(&cons).cloned());
-            num_nz += terms.len();
-            constraints.push(Constraint {
-                expression: None,
-                name: cons_name,
-                lower: lhs.and_then(|v| finite_or_none(v)),
-                upper: rhs.and_then(|v| finite_or_none(v)),
-                terms,
-            });
         }
 
+        if nonlinear_model && constraints.len() != num_conss {
+            scip_sys::SCIPfree(&mut scip);
+            return Err(format!("Cannot display all presolved rows ({} of {num_conss} supported)", constraints.len()));
+        }
         let obj_sense = match scip_sys::SCIPgetObjsense(scip) {
             scip_sys::SCIP_Objsense_SCIP_OBJSENSE_MINIMIZE => "minimize".to_string(),
             _ => "maximize".to_string(),
         };
-        let obj_offset = scip_sys::SCIPgetTransObjoffset(scip);
+        let obj_offset = scip_sys::SCIPretransformObj(scip, 0.0);
 
         if let Some(export_path) = export_path {
-            let output = CString::new(export_path).map_err(|e| e.to_string())?;
+            let export_path = if nonlinear_model {
+                std::path::Path::new(export_path).with_extension("cip")
+            } else {
+                std::path::PathBuf::from(export_path)
+            };
+            let Ok(output) = CString::new(export_path.to_string_lossy().as_bytes()) else {
+                scip_sys::SCIPfree(&mut scip);
+                return Err("Invalid export path".into());
+            };
             let ret = scip_sys::SCIPwriteTransProblem(scip, output.as_ptr(), std::ptr::null(), 0);
             if ret != scip_sys::SCIP_Retcode_SCIP_OKAY {
                 scip_sys::SCIPfree(&mut scip);
                 return Err(format!("SCIP failed to export presolved model (code {})", ret));
+            }
+            if nonlinear_model && scip_sys::SCIPgetOrigObjoffset(scip) != 0.0 {
+                if let Err(error) = nonlinear::set_cip_offset(&export_path, obj_offset / scale) {
+                    scip_sys::SCIPfree(&mut scip);
+                    return Err(error);
+                }
             }
         }
         scip_sys::SCIPfree(&mut scip);
@@ -597,6 +687,9 @@ pub fn extract_presolved_model_data_scip_with_export(
         let mut response = build_model_response(
             variables, constraints, num_nz, obj_sense, obj_offset, model_name,
         );
+        if nonlinear_model {
+            response.presolve = Some(model::PresolveInfo { format: "cip".into(), optimum, eliminated });
+        }
         response.original_constraint_names = Some(original_constraint_names);
         response.original_variable_names = Some(original_variable_names);
         Ok(response)
@@ -671,6 +764,7 @@ pub fn extract_presolved_model_data(
             .collect();
 
         constraints.push(Constraint {
+            native: None,
             expression: None,
             name: format!("R{}", i),
             lower: finite_or_none(row_lower[i]),

@@ -84,7 +84,9 @@ function updatePresolvedDownload() {
     presolvedDownloadUrl = URL.createObjectURL(modelData.presolved_file);
     const base = currentUploadFile.name.replace(/\.gz$/i, '').replace(/\.[^.]+$/, '');
     button.href = presolvedDownloadUrl;
-    button.download = base + '-presolved.mps';
+    const format = modelData.presolve?.format || 'mps';
+    button.download = base + '-presolved.' + format;
+    button.textContent = 'Download presolved .' + format;
     button.classList.remove('hidden');
 }
 
@@ -1463,7 +1465,10 @@ async function doPresolve() {
         if (!currentUploadFile) {
             throw new Error('No model loaded');
         }
-        let result = await API.presolveModel(currentUploadFile, solver);
+        const file = currentUploadFile;
+        const result = await API.presolveModel(file, solver);
+        if (file !== currentUploadFile) return;
+        if (result.presolve && modelData._objectiveLink) separateObjective(result, file.name);
 
         originalModelData = modelData;
         modelData = result;
@@ -1474,7 +1479,8 @@ async function doPresolve() {
         resetConstraintFilters();
         presolveBtn.textContent = 'Original';
         presolveBtn.classList.add('active');
-        showResults();
+        await showResults();
+        if (result.presolve) return;
         fetchCliquesImplications(solver);
         if (solver === 'scip') {
             fetchSymmetry();
@@ -1482,7 +1488,7 @@ async function doPresolve() {
             symmetryPanel.classList.add('hidden');
         }
     } catch (err) {
-        showToast('Presolve error: ' + err.message);
+        showToast(err.message.startsWith('SCIP presolve:') ? err.message : 'Presolve error: ' + err.message);
         presolveBtn.textContent = 'Presolve';
     } finally {
         presolveBtn.disabled = false;
@@ -2073,17 +2079,11 @@ async function uploadFile(file, { external = false } = {}) {
     setStatus('Parsing ' + file.name + '…', 'loading');
 
     try {
-        const parseFile = await modelImport.unpack(file, external);
+        const source = await modelImport.unpack(file, external);
+        const parseFile = /\.qs$/i.test(source.name) ? await qsToLp(source) : source;
         modelData = await API.parseModel(parseFile);
-        // Keep the verified link only in the objective disclosure. SCIP
-        // solves the original file, with unchanged variable indices.
-        const link = recoverObjective(modelData, parseFile.name);
-        if (link) {
-            modelData._objectiveLink = link;
-            modelData.constraints = modelData.constraints.filter(row => row !== link.row);
-            modelData.stats.num_constraints = modelData.constraints.length;
-            modelData.stats.num_nonzeros -= link.row.terms.length;
-        }
+        modelData._qs = /\.qs$/i.test(source.name);
+        separateObjective(modelData, parseFile.name);
         currentUploadFile = parseFile;
         currentInstanceName = null;
         originalModelData = null;
@@ -2094,13 +2094,13 @@ async function uploadFile(file, { external = false } = {}) {
         presolveBtn.classList.remove('active');
         downloadBtn.href = URL.createObjectURL(file);
         downloadBtn.setAttribute('download', file.name);
-        downloadBtn.textContent = 'Download ' + (file.name.match(/\.(mps|lp|nl)(\.(gz|xz))?$/i)?.[0] || 'model');
+        downloadBtn.textContent = 'Download ' + (file.name.match(/\.(mps|lp|nl|qs)(\.(gz|xz))?$/i)?.[0] || 'model');
         downloadBtn.classList.remove('hidden');
         var benchmarkBtn2 = document.getElementById('benchmark-btn');
         if (benchmarkBtn2) benchmarkBtn2.classList.add('hidden');
         // Cache the decompressed file for recents
-        const cached = external || await cacheUploadedFile(parseFile);
-        if (!external) addRecent(modelData.name, 'upload', parseFile.name);
+        const cached = external || await cacheUploadedFile(source);
+        if (!external) addRecent(modelData.name, 'upload', source.name);
         history.replaceState(null, '', location.pathname + location.search);
         document.title = modelData.name + ' — mipviz';
         ['matrix-btn', 'conflict-btn'].forEach(function(id) {
@@ -2136,7 +2136,7 @@ function scipOnlyModel() {
 }
 
 function showResults() {
-    modelData._scipOnly = /\.nl(\.gz)?$/i.test(currentUploadFile?.name)
+    modelData._scipOnly = !!modelData.presolve || /\.nl(\.gz)?$/i.test(currentUploadFile?.name)
         || !!modelData._objectiveLink || modelData.constraints.some(c => c.expression);
     const scipOnly = scipOnlyModel();
     resultsSection.classList.toggle('scip-only', scipOnly);
@@ -2151,8 +2151,9 @@ function showResults() {
     const details = document.getElementById('objective-formulation');
     details.open = false;
     details.hidden = !link;
-    if (link) document.getElementById('objective').closest('details').open = true;
+    if (link || modelData._qs) document.getElementById('objective').closest('details').open = true;
     updatePresolvedDownload();
+    renderPresolveSummary();
     cliquesImplicationsData = null;
     uploadSection.classList.add('hidden'); heroSection.classList.add('hidden');
     uploadStatus.classList.add('hidden');
@@ -2212,7 +2213,7 @@ function showResults() {
 function findImpliedIntegerVariables(constraints) {
     const implied = new Set();
     for (const c of constraints) {
-        if (c.expression) continue;
+        if (c.expression || c.native) continue;
         if (!Number.isFinite(c.lower) || c.lower !== c.upper || Math.abs(c.lower) >= INF_THRESHOLD) continue;
         const columns = new Map();
         for (const t of c.terms) {
@@ -2248,9 +2249,10 @@ function termVariableClass(t) {
 
 function classifyConstraint(c, impliedIntegerVars = new Set()) {
     const tags = c.expression ? ['nonlinear'] : [];
+    if (c.native) tags.push(c.native.handler);
     if (c.expression && c.lower !== null && c.lower === c.upper) tags.push('equality');
     const n = c.terms.length;
-    if (n === 0) return c.expression ? tags : ['empty'];
+    if (n === 0) return tags.length ? tags : ['empty'];
 
     // Variable composition
     const hasCont = c.terms.some(t => t.var_type === 'continuous');
@@ -2273,7 +2275,7 @@ function classifyConstraint(c, impliedIntegerVars = new Set()) {
         tags.push('implied integer');
     }
 
-    if (c.expression) return tags;
+    if (c.expression || c.native) return tags;
 
     // big-M: at least one binary term with |coeff| >= BIGM_RATIO * max |coeff| of non-binary terms
     if (hasBin && (hasCont || hasInt)) {
@@ -2406,6 +2408,9 @@ function renderStats(stats) {
                        'empty'];
     const typesEl = document.getElementById('constraint-types');
     const present = typeOrder.filter(t => types[t]);
+    for (const type of Object.keys(types)) {
+        if (!typeOrder.includes(type)) present.push(type);
+    }
     typesEl.innerHTML = present.length
         ? '<span class="type-label">Constraint types <a href="./definitions.html" class="definitions-help" target="_blank" title="Constraint type definitions">?</a></span>' +
           present.map(t =>
@@ -2460,7 +2465,7 @@ function renderRanges() {
     // Constraint coefficients (non-zero)
     let consMin = Infinity, consMax = -Infinity;
     for (const c of cons) {
-        if (c.expression) continue;
+        if (c.expression || c.native) continue;
         for (const t of c.terms) {
             if (Math.abs(t.coeff) > 1e-10) {
                 if (t.coeff < consMin) consMin = t.coeff;
@@ -2529,6 +2534,50 @@ function renderRanges() {
         }).join('');
 }
 
+// Keep the verified objective row out of the viewer, preserving alignment
+// with SCIP's original-row links. Solve always reads the original file.
+function separateObjective(model, filename) {
+    const link = recoverObjective(model, filename);
+    if (!link) return;
+    model._objectiveLink = link;
+    const index = model.constraints.indexOf(link.row);
+    model.constraints.splice(index, 1);
+    model.original_constraint_names?.splice(index, 1);
+    model.stats.num_constraints = model.constraints.length;
+    model.stats.num_nonzeros -= link.row.terms.length;
+}
+
+function renderPresolveSummary() {
+    const section = document.getElementById('nonlinear-presolve');
+    const info = modelData.presolve;
+    section.replaceChildren();
+    section.hidden = !info;
+    if (!info) return;
+    if (info.optimum != null) {
+        const status = document.createElement('p');
+        status.textContent = 'Solved in presolve · Optimal objective ' + formatNum(info.optimum);
+        section.append(status);
+    }
+    const removed = info.eliminated;
+    if (!removed.length) return;
+    const fixed = removed.filter(([, value]) => value != null).length;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = formatNumber(removed.length) + (removed.length === 1 ? ' variable' : ' variables') + ' eliminated · ' + formatNumber(fixed) + ' fixed';
+    details.append(summary);
+    const list = document.createElement('div');
+    list.className = 'constraint-expr';
+    details.append(list);
+    details.addEventListener('toggle', () => {
+        if (!details.open || list.hasChildNodes()) return;
+        list.textContent = removed.map(([i, value]) => {
+            const name = 'x' + i + ' (' + originalModelData.variables[i].name + ')';
+            return value == null ? name + ' eliminated' : name + ' = ' + formatNum(value);
+        }).join('\n');
+    });
+    section.append(details);
+}
+
 // The NL and LP readers place only the nonlinear part in a one-sided row.
 // Recover an equivalent objective for display without changing solver indices.
 function recoverObjective(model, filename) {
@@ -2536,29 +2585,43 @@ function recoverObjective(model, filename) {
     const lp = /\.lp(\.gz)?$/i.test(filename);
     const auxName = lp ? 'quadobjvar' : 'nlobjvar';
     const rowName = lp ? 'quadobj' : 'objcons';
-    const aux = model.variables.findIndex(v => v.name === auxName);
-    if (aux < 0 || model.variables.some((v, i) => i !== aux && v.name === auxName)) return null;
+    const transformed = !!model.presolve;
+    const matchesAux = (v, i) => (transformed ? model.original_variable_names[i] : v.name) === auxName;
+    // Upgrading a nonlinear link to a linear row can break the constraint
+    // pointer link. Still require the verified auxiliary and its sole use.
+    const matchesRow = (c, i) => (transformed ? model.original_constraint_names[i] ?? c.name : c.name) === rowName;
+    const aux = model.variables.findIndex(matchesAux);
+    if (aux < 0 || model.variables.some((v, i) => i !== aux && matchesAux(v, i))) return null;
     const v = model.variables[aux];
-    if (v.var_type !== 'continuous' || v.lower !== null || v.upper !== null || v.obj !== 1) return null;
-    const row = model.constraints.find(c => c.name === rowName);
-    if (!row?.expression || model.constraints.some(c => c !== row &&
-        (c.name === rowName || c.terms.some(t => t.var_index === aux)))) return null;
+    if ((!transformed && v.var_type !== 'continuous') || v.obj !== 1) return null;
+    if (!transformed && (v.lower !== null || v.upper !== null)) return null;
+    const row = model.constraints.find(matchesRow);
+    if (!row || row.native || (!transformed && !row.expression)) return null;
+    if (model.constraints.some((c, i) => c !== row &&
+        (matchesRow(c, i) || c.terms.some(t => t.var_index === aux)))) return null;
     const minimize = model.obj_sense === 'minimize';
-    if (row.lower !== (minimize ? null : 0) || row.upper !== (minimize ? 0 : null)) return null;
+    if ((row.lower === null) === (row.upper === null)) return null;
+    const bound = row.lower ?? row.upper;
 
-    // Require exactly one occurrence of the auxiliary, as -z at the root.
-    const nodes = row.expression.slice(0, -1);
-    const sum = row.expression.at(-1).Sum;
+    // SCIP may have multiplied the link by -1 or shifted constants to the bound.
+    const nodes = row.expression ? row.expression.slice(0, -1) : row.terms.map(t => ({ Var: t.var_index }));
+    const sum = row.expression ? row.expression.at(-1).Sum : {
+        constant: 0, terms: row.terms.map((t, i) => [t.coeff, i])
+    };
     if (!sum) return null;
     const isAux = i => nodes[i].Var === aux;
     const links = sum.terms.filter(([, i]) => isAux(i));
-    if (links.length !== 1 || links[0][0] !== -1) return null;
+    if (links.length !== 1 || links[0][0] === 0) return null;
+    const coefficient = links[0][0];
+    if (!transformed && (coefficient !== -1 || bound !== 0)) return null;
+    if ((coefficient < 0) !== (minimize === (row.upper !== null))) return null;
     for (const node of nodes) {
         if (node.Sum?.terms.some(([, i]) => isAux(i)) || node.Product?.factors.some(isAux)
             || (node.Pow && isAux(node.Pow.base)) || (node.Unary && isAux(node.Unary.arg))) return null;
     }
 
-    const terms = sum.terms.filter(([, i]) => !isAux(i));
+    const terms = sum.terms.filter(([, i]) => !isAux(i))
+        .map(([a, i]) => [-a / coefficient, i]);
     const linear = [];
     const solverTerms = [];
     model.variables.forEach((variable, i) => {
@@ -2570,7 +2633,7 @@ function recoverObjective(model, filename) {
         nodes.push({ Var: i });
     });
     linear.push({ Sum: { constant: model.obj_offset, terms: solverTerms } });
-    nodes.push({ Sum: { constant: sum.constant + model.obj_offset, terms } });
+    nodes.push({ Sum: { constant: (bound - sum.constant) / coefficient + model.obj_offset, terms } });
     return { nodes, linear, row, aux };
 }
 
@@ -2598,6 +2661,7 @@ function renderObjectiveLink(link, sense) {
 
 // Objective
 function renderObjective() {
+    objectiveMatrix(modelData);
     const objEl = document.getElementById('objective');
     const sense = modelData.obj_sense === 'maximize' ? 'max' : 'min';
     const offset = modelData.obj_offset || 0;
@@ -3463,15 +3527,19 @@ function constraintDiffHtml(original, current, verified) {
         for (const t of terms) map.set(key(t), (map.get(key(t)) || 0) + t.coeff);
         return map;
     }
-    const before = coefficients(original.terms, t => t.var_name);
-    const after = coefficients(current.terms, identity);
+    const nonlinear = original.expression || current.expression || original.native || current.native;
+    const before = nonlinear ? null : coefficients(original.terms, t => t.var_name);
+    const after = nonlinear ? null : coefficients(current.terms, identity);
     function mark(text, changed, tag) {
         return changed ? '<' + tag + '>' + escapeHtml(text) + '</' + tag + '>' : escapeHtml(text);
     }
     function equation(c, other, key, tag, isCurrent) {
-        const terms = c.terms.map((t, i) => {
+        if (c.native) return formatNativeRow(c, true);
+        const terms = c.expression ? formatNonlinear(c.expression, false, i => isCurrent
+            ? modelData.original_variable_names?.[i] ?? modelData.variables[i].name
+            : originalModelData.variables[i].name) : c.terms.map((t, i) => {
             const name = key(t);
-            const changed = !other.has(name) || other.get(name) !== t.coeff;
+            const changed = !nonlinear && (!other.has(name) || other.get(name) !== t.coeff);
             const sign = t.coeff < 0 ? '− ' : (i ? '+ ' : '');
             const coeff = Math.abs(t.coeff);
             // Use common original names so SCIP's t_ prefix does not obscure coefficient changes.
@@ -3480,19 +3548,24 @@ function constraintDiffHtml(original, current, verified) {
         const counterpart = isCurrent ? original : current;
         const low = diffBound(c.lower, true);
         const high = diffBound(c.upper, false);
-        const lowChanged = low !== diffBound(counterpart.lower, true);
-        const highChanged = high !== diffBound(counterpart.upper, false);
+        const lowChanged = !nonlinear && low !== diffBound(counterpart.lower, true);
+        const highChanged = !nonlinear && high !== diffBound(counterpart.upper, false);
         if (low !== '−∞' && high !== '∞' && c.lower === c.upper) {
             return terms + ' = ' + mark(high, lowChanged || highChanged, tag);
         }
         return (low !== '−∞' ? mark(low + ' ≤', lowChanged, tag) + ' ' : '') + terms +
             (high !== '∞' ? ' ' + mark('≤ ' + high, highChanged, tag) : (low === '−∞' ? ' (free)' : ''));
     }
+    const previous = equation(original, after, t => t.var_name, 'del', false);
+    const next = equation(current, before, identity, 'ins', true);
+    // Compare nonlinear expressions as a whole. A shared variable says
+    // nothing about whether the function applied to it changed.
+    const changed = nonlinear && previous !== next;
     return diffHeading(verified) +
         '<div class="presolve-diff-line"><span class="presolve-diff-label">− Original</span><span>' +
-        equation(original, after, t => t.var_name, 'del', false) + '</span></div>' +
+        (changed ? '<del class="expression-diff">' + previous + '</del>' : previous) + '</span></div>' +
         '<div class="presolve-diff-line"><span class="presolve-diff-label">+ Presolved</span><span>' +
-        equation(current, before, identity, 'ins', true) + '</span></div>';
+        (changed ? '<ins class="expression-diff">' + next + '</ins>' : next) + '</span></div>';
 }
 
 function createConstraintRow(constraint, idx) {
@@ -3549,7 +3622,7 @@ function createConstraintRow(constraint, idx) {
     boundEl.className = 'constraint-bound';
     let lowEl = null;
 
-    if (mathMode) {
+    if (mathMode && !constraint.native) {
         const parts = formatConstraintLatex(constraint);
         if (parts.low) {
             lowEl = document.createElement('span');
@@ -3665,10 +3738,10 @@ function createConstraintRow(constraint, idx) {
     });
 
     row.appendChild(name);
-    if (constraint.expression) {
+    if (constraint.expression || constraint.native) {
         const badge = document.createElement('span');
         badge.className = 'constraint-type-tag';
-        badge.textContent = 'nonlinear';
+        badge.textContent = constraint.native?.handler || 'nonlinear';
         row.appendChild(badge);
     }
     if (!scipOnlyModel()) row.appendChild(solveBtn);
@@ -3710,7 +3783,7 @@ function createConstraintRow(constraint, idx) {
 
 // SCIP expressions are stored in postorder. Parenthesize by precedence so
 // a signed sum, a product and a power remain distinct in both display modes.
-function formatNonlinear(nodes, latex) {
+function formatNonlinear(nodes, latex, variableName = null) {
     const times = latex ? ' \\cdot ' : ' · ';
     const number = n => latex ? String(n).replace(/e([+-]?\d+)/, '\\times 10^{$1}') : String(n);
     const parts = [];
@@ -3719,8 +3792,12 @@ function formatNonlinear(nodes, latex) {
     for (const node of nodes) {
         let text, precedence = 4;
         if (node.Var !== undefined) {
-            const term = { var_index: node.Var, var_type: modelData.variables[node.Var].var_type, coeff: 1 };
-            text = latex ? formatTermsLatex([term]) : formatTerms([term]);
+            if (variableName) {
+                text = escapeHtml(variableName(node.Var));
+            } else {
+                const term = { var_index: node.Var, var_type: modelData.variables[node.Var].var_type, coeff: 1 };
+                text = latex ? formatTermsLatex([term]) : formatTerms([term]);
+            }
         } else if (node.Value !== undefined) {
             text = number(node.Value);
             if (node.Value < 0 || /e/i.test(String(node.Value))) precedence = 2;
@@ -3755,7 +3832,45 @@ function formatNonlinear(nodes, latex) {
     return parts.at(-1).text;
 }
 
+// Preserve the handler's operators, order and negations. Only link names
+// confirmed by SCIP's support, and escape all other printed model text.
+function formatNativeRow(c, compare = false) {
+    const byName = new Map(c.terms.map(t => [t.var_name, t]));
+    const { handler, text } = c.native;
+    const tokens = [...text.matchAll(/<([^<>]+)>(?:\[[BICM]\])?/g)];
+    // Parse only SCIP's flat literal lists. Commas inside variable names
+    // are part of the token, never operand separators.
+    if (handler === 'and' || handler === 'or' || handler === 'logicor') {
+        const clause = handler === 'logicor';
+        const operands = tokens.slice(clause ? 0 : 1);
+        const expected = (clause ? '' : tokens[0]?.[0] + ' == ') +
+            handler + '(' + operands.map(m => m[0]).join(',') + ')';
+        if (text === expected) {
+            const rhs = operands.map(renderLiteral).join(handler === 'and' ? ' ∧ ' : ' ∨ ') ||
+                (handler === 'and' ? '1' : '0');
+            return clause ? rhs + ' = 1' : renderLiteral(tokens[0]) + ' = ' + rhs;
+        }
+    }
+    function renderLiteral(match) {
+        const name = match[1];
+        const negated = name.startsWith('~') && !byName.has(name);
+        const t = byName.get(negated ? name.slice(1) : name);
+        if (!t) return escapeHtml(match[0]);
+        const variable = compare ? escapeHtml(t.var_name) : formatTerms([{ ...t, coeff: 1 }]);
+        return negated ? '<span class="negated-literal" title="NOT">' + variable + '</span>' : variable;
+    }
+    const pieces = [];
+    let start = 0;
+    for (const match of tokens) {
+        pieces.push(escapeHtml(text.slice(start, match.index)), renderLiteral(match));
+        start = match.index + match[0].length;
+    }
+    pieces.push(escapeHtml(text.slice(start)));
+    return pieces.join('');
+}
+
 function formatConstraintParts(c, idx) {
+    if (c.native) return { lhs: formatNativeRow(c), bound: '', low: '' };
     const terms = c.terms;
     const lhsHtml = c.expression ? formatNonlinear(c.expression, false) : formatTerms(terms);
     const canGrab = !scipOnlyModel() && !mathMode && idx !== undefined && idx !== null;

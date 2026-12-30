@@ -10,11 +10,21 @@ pub struct ModelResponse {
     pub constraints: Vec<Constraint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parse_time_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presolve: Option<PresolveInfo>,
     /// Original constraint names linked by SCIP, aligned with constraints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_constraint_names: Option<Vec<Option<String>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_variable_names: Option<Vec<Option<String>>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresolveInfo {
+    pub format: String,
+    pub optimum: Option<f64>,
+    /// Original variables absent from the active model, with a value if fixed.
+    pub eliminated: Vec<(usize, Option<f64>)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,7 +57,16 @@ pub enum ExprNode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeRow {
+    pub handler: String,
+    pub text: String,
+    pub support: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Constraint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<NativeRow>,
     /// Child indices refer to earlier nodes. The last node is the root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expression: Option<Vec<ExprNode>>,

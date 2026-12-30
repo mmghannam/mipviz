@@ -2037,6 +2037,12 @@ main {
     white-space: nowrap;
 }
 
+.negated-literal {
+    text-decoration: overline;
+    text-decoration-skip-ink: none;
+    white-space: nowrap;
+}
+
 .var-hover {
     cursor: pointer;
     border-bottom: 1px dashed currentColor;
@@ -5631,7 +5637,7 @@ body.con-marquee-active * {
 .type-tag[data-type="covering knapsack"],
 .constraint-type-tag[data-type="covering knapsack"] { background: rgba(239, 68, 68, 0.15); color: #f87171; }
 
-.scip-only :is([data-solver="highs"], #presolve-btn, #solve-lp-btn:not(.active),
+.scip-only :is([data-solver="highs"], #solve-lp-btn:not(.active),
                #root-cuts-btn, .constraints-toolbar) {
     display: none;
 }
@@ -5658,4 +5664,99 @@ body.con-marquee-active * {
 #objective-row .constraint-bound { margin-left: 0.5em; }
 @media (max-width: 560px) {
     .objective-pair { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+
+#nonlinear-presolve { margin: 12px 0; color: var(--text-secondary); font-size: 13px; }
+#nonlinear-presolve summary { cursor: pointer; }
+#nonlinear-presolve .constraint-expr {
+    margin-top: 8px;
+    max-height: 15rem;
+    overflow: auto;
+    white-space: pre-wrap;
+}
+.constraint-original-detail .expression-diff { text-decoration: none; }
+
+/* Quadratic objective */
+#q-toolbar:not([hidden]), .q-controls, .q-switch, .q-legend, .q-readout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+#q-toolbar {
+    margin: 14px 0 8px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+#q-toolbar, #q-panel { font-size: 12px; color: var(--text-secondary); }
+#q-dim, #q-cell, #q-panel dd { font-family: var(--font-mono); }
+.q-switch {
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 2px;
+}
+.q-switch button, .q-controls button {
+    background: transparent;
+    border: 1px solid transparent;
+    padding: 5px 13px;
+    color: var(--text-secondary);
+    font: 500 12px var(--font-body);
+    cursor: pointer;
+    border-radius: 5px;
+}
+.q-switch button:hover, .q-controls button:hover { color: var(--text); }
+.q-switch [aria-pressed="true"], .q-controls button {
+    background: var(--bg-hover);
+    border-color: var(--border);
+    color: var(--text);
+}
+#q-panel:not([hidden]) {
+    --q-negative: #f28a53;
+    --q-positive: #4ab6ee;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(245px, 32%);
+    align-items: start;
+    gap: 18px;
+    padding: 8px 18px 16px 4px;
+    margin: 12px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+}
+.q-plot { width: min(100%, 590px); margin: auto; }
+#q-canvas { display: block; width: 100%; aspect-ratio: 1; cursor: crosshair; touch-action: none; }
+#q-canvas:active { cursor: grabbing; }
+.q-controls { margin: 12px 0 0 48px; gap: 5px; flex-wrap: wrap; }
+.q-controls button { min-width: 29px; padding: 4px 8px; }
+.q-controls button:disabled { opacity: 0.4; cursor: default; }
+.q-controls span { margin-left: 6px; }
+.q-inspector { padding: 20px 4px 0; min-width: 0; overflow-wrap: anywhere; }
+.q-inspector h4 { font-size: 14px; font-weight: 500; color: var(--text); }
+.q-formula { font: 22px var(--font-display); margin: 5px 0 14px; color: var(--text); }
+.q-legend { gap: 13px; flex-wrap: wrap; font-size: 11px; }
+.q-legend span::before {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 5px;
+    border-radius: 2px;
+    background: var(--bg);
+    box-shadow: 0 0 0 1px var(--border);
+}
+.q-legend span:first-child::before { background: var(--q-negative); }
+.q-legend span:last-child::before { background: var(--q-positive); }
+.q-readout { margin: 18px 0; border-block: 1px solid var(--border); padding: 12px 0; justify-content: space-between; flex-wrap: wrap; }
+#q-value { font: 500 19px var(--font-mono); color: var(--text); }
+#q-value[data-sign="1"] { color: var(--q-positive); }
+#q-value[data-sign="-1"] { color: var(--q-negative); }
+.light #q-value[data-sign="1"] { color: #0266a2; }
+.light #q-value[data-sign="-1"] { color: #b04514; }
+.q-inspector dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; }
+.q-inspector dd { color: var(--text); }
+#q-hint { margin-top: 20px; font-size: 11px; }
+@media (max-width: 720px) {
+    #q-panel:not([hidden]) { grid-template-columns: minmax(0, 1fr); padding: 0 12px 14px 0; }
+    .q-inspector { padding: 0 0 0 16px; }
 }

@@ -78,12 +78,16 @@ const API = (() => {
 
         const result = readResult();
         if (status !== 0) throw new Error(result.error || 'Parse failed');
+        return attachExpressionTerms(result);
+    }
+
+    function attachExpressionTerms(result) {
         // Reuse the viewer's variable links and incidence filters without
         // assigning a fictitious linear coefficient to nonlinear occurrences.
         for (const row of result.constraints) {
-            if (!row.expression) continue;
-            const support = new Set();
-            for (const node of row.expression) {
+            if (!row.expression && !row.native) continue;
+            const support = new Set(row.native?.support);
+            for (const node of row.expression || []) {
                 if (node.Var !== undefined) support.add(node.Var);
             }
             row.terms = Array.from(support, i => ({
@@ -96,29 +100,36 @@ const API = (() => {
 
     async function presolveModel(file, solver = 'scip') {
         await ensureReady();
-        let buffer = await file.arrayBuffer();
-        if (file.name.toLowerCase().endsWith('.gz')) {
-            const text = await decompressGzip(buffer);
-            buffer = new TextEncoder().encode(text).buffer;
-        }
+        const buffer = /\.gz$/i.test(file.name)
+            ? await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+            : await file.arrayBuffer();
         const path = writeToVFS(buffer, inputFilename(file));
-
         const pathStr = writeString(path);
         const name = writeString(file.name);
-        try { Module.FS.unlink('/tmp/presolved.mps'); } catch (_) {}
-        const presolveFn = solver === 'scip'
-            ? Module._mipviz_presolve_model_scip
-            : Module._mipviz_presolve_model;
-        const status = presolveFn(pathStr.ptr, pathStr.len, name.ptr, name.len);
-        freeStr(pathStr);
-        freeStr(name);
-
-        const result = readResult();
-        if (status !== 0) throw new Error(result.error || 'Presolve failed');
-        const bytes = Module.FS.readFile('/tmp/presolved.mps');
-        result.presolved_file = new Blob([bytes], { type: 'application/octet-stream' });
-        Module.FS.unlink('/tmp/presolved.mps');
-        return result;
+        const outputs = ['/tmp/presolved.mps', '/tmp/presolved.cip'];
+        function clearOutputs() {
+            for (const output of outputs) {
+                try { Module.FS.unlink(output); } catch (_) {}
+            }
+        }
+        clearOutputs();
+        try {
+            const presolveFn = solver === 'scip'
+                ? Module._mipviz_presolve_model_scip
+                : Module._mipviz_presolve_model;
+            const status = presolveFn(pathStr.ptr, pathStr.len, name.ptr, name.len);
+            const result = readResult();
+            if (status !== 0) throw new Error(result.error || 'Presolve failed');
+            const output = result.presolve?.format === 'cip' ? outputs[1] : outputs[0];
+            const bytes = Module.FS.readFile(output);
+            result.presolved_file = new Blob([bytes], { type: 'application/octet-stream' });
+            return attachExpressionTerms(result);
+        } finally {
+            freeStr(pathStr);
+            freeStr(name);
+            Module.FS.unlink(path);
+            clearOutputs();
+        }
     }
 
     async function getReductions(file) {

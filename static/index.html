@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/shepherd.js@11.2.0/dist/css/shepherd.css"/>
-    <link rel="stylesheet" href="./style.css?v=105">
+    <link rel="stylesheet" href="./style.css?v=108">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -63,9 +63,9 @@
                         </svg>
                     </div>
                     <p class="drop-text">Drop your instance file here</p>
-                    <p class="drop-subtext">.mps &middot; .lp &middot; .nl &middot; gzip and XZ supported</p>
+                    <p class="drop-subtext">.mps &middot; .lp &middot; .nl &middot; .qs &middot; gzip and XZ supported</p>
                     <label class="file-label">
-                        <input type="file" id="file-input" accept=".mps,.lp,.nl,.gz,.xz">
+                        <input type="file" id="file-input" accept=".mps,.lp,.nl,.qs,.gz,.xz">
                         <span>or choose a file</span>
                     </label>
                 </div>
@@ -139,6 +139,7 @@
 
             <!-- Stats -->
             <div id="stats-grid" class="stats-grid"></div>
+            <div id="nonlinear-presolve" hidden></div>
             <div id="loading-details" class="loading-details hidden">Loading details…</div>
 
             <!-- Symmetry (shown after SCIP presolve) -->
@@ -186,7 +187,41 @@
             <!-- Objective -->
             <details class="collapsible">
                 <summary class="section-header"><h3>Objective</h3><span class="chevron"></span></summary>
+                <div id="q-toolbar" hidden>
+                    <div class="q-switch" role="group" aria-label="Objective view">
+                        <button id="q-expression" aria-pressed="true" aria-controls="objective">Expression</button>
+                        <button id="q-matrix" aria-pressed="false" aria-controls="q-panel">Matrix</button>
+                    </div>
+                    <span id="q-dim"></span>
+                </div>
                 <div id="objective" class="objective-expr constraint-expr"></div>
+                <div id="q-panel" hidden>
+                    <div class="q-plot">
+                        <canvas id="q-canvas" tabindex="0" aria-label="Quadratic objective matrix. Use arrow keys to inspect cells."></canvas>
+                        <div class="q-controls">
+                            <button id="q-zoom-out" aria-label="Zoom out">−</button>
+                            <button id="q-reset">Fit</button>
+                            <button id="q-zoom-in" aria-label="Zoom in">+</button>
+                            <span>Drag to pan</span>
+                        </div>
+                    </div>
+                    <div class="q-inspector">
+                        <h4>Quadratic objective</h4>
+                        <div class="q-formula"><span id="q-sense"></span> xᵀQx + cᵀx + d</div>
+                        <div class="q-legend"><span>Negative</span><span>Zero</span><span>Positive</span></div>
+                        <div class="q-readout" aria-live="polite">
+                            <span id="q-cell"></span><strong id="q-value"></strong>
+                        </div>
+                        <dl>
+                            <dt>Row</dt><dd id="q-row"></dd>
+                            <dt>Column</dt><dd id="q-col"></dd>
+                            <dt>Full term</dt><dd id="q-term"></dd>
+                            <dt>Linear</dt><dd id="q-linear"></dd>
+                            <dt>Offset d</dt><dd id="q-offset"></dd>
+                        </dl>
+                        <p id="q-hint"></p>
+                    </div>
+                </div>
                 <details id="objective-formulation" hidden>
                     <summary>How SCIP models this objective<span class="chevron"></span></summary>
                     <p id="objective-explanation"></p>
@@ -295,12 +330,14 @@
     <script src="./mipviz_wasm.js" onload="window.__wasmAvailable=true" onerror=""></script>
     <script src="./theme.js?v=1"></script>
     <script src="./config.js?v=1"></script>
-    <script src="./api.js?v=7"></script>
+    <script src="./api.js?v=9"></script>
     <script src="./marked.min.js"></script>
     <script src="./nav-search.js?v=2"></script>
     <script src="./vendor/xz-decompress-0.2.3.min.js"></script>
     <script src="./external-import.js?v=2"></script>
-    <script src="./app.js?v=98"></script>
+    <script src="./qs.js?v=1"></script>
+    <script src="./objective-matrix.js?v=1"></script>
+    <script src="./app.js?v=103"></script>
     <script src="./tableau-gmi.js?v=1"></script>
     <script src="./tableau.js?v=12"></script>
     <script src="./tableau-gmi-ui.js?v=1"></script>
