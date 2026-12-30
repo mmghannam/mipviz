@@ -2147,15 +2147,11 @@ function showResults() {
     }
     if (scipOnly && currentSolver !== 'scip') document.querySelector('[data-solver="scip"]').click();
     solveMipBtn.textContent = scipOnly ? 'Solve with SCIP' : 'Solve MIP';
-    const info = document.getElementById('nl-info');
-    info.classList.toggle('hidden', !scipOnly);
     const link = modelData._objectiveLink;
     const details = document.getElementById('objective-formulation');
     details.open = false;
     details.hidden = !link;
     if (link) document.getElementById('objective').closest('details').open = true;
-    info.textContent = 'Nonlinear rows count each variable once in the sparsity pattern.'
-        + (link ? ' The auxiliary objective variable is included in the variable count. Its linking row appears only under Objective.' : '');
     updatePresolvedDownload();
     cliquesImplicationsData = null;
     uploadSection.classList.add('hidden'); heroSection.classList.add('hidden');

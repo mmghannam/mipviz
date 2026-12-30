@@ -5635,10 +5635,6 @@ body.con-marquee-active * {
                #root-cuts-btn, .constraints-toolbar) {
     display: none;
 }
-#nl-info {
-    font-size: 0.85rem;
-    line-height: 1.5;
-}
 
 #objective-formulation {
     margin-bottom: 12px;
