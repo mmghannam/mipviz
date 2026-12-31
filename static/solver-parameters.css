@@ -1,4 +1,4 @@
-#scip-params {
+#solver-params {
     --sp-link: #82b8ff;
     --sp-line: 1px solid var(--border);
     width: min(974px, 96vw);
@@ -15,17 +15,17 @@
     font: 13px/1.45 var(--font-body);
     color-scheme: dark;
 }
-.light #scip-params { --sp-link: #1654ba; color-scheme: light; }
-#scip-params::backdrop { background: rgb(7 12 23 / 55%); }
-#scip-params[open], #scip-params section:not([hidden]), .sp-main {
+.light #solver-params { --sp-link: #1654ba; color-scheme: light; }
+#solver-params::backdrop { background: rgb(7 12 23 / 55%); }
+#solver-params[open], #solver-params section:not([hidden]), .sp-main {
     display: flex;
     flex-direction: column;
     min-height: 0;
     min-width: 0;
 }
-#scip-params section:not([hidden]), .sp-main { flex: 1; }
-#scip-params [hidden] { display: none; }
-#scip-params :is(button,input,select,textarea) {
+#solver-params section:not([hidden]), .sp-main { flex: 1; }
+#solver-params [hidden] { display: none; }
+#solver-params :is(button,input,select,textarea) {
     font: inherit;
     border: var(--sp-line);
     border-radius: 7px;
@@ -34,9 +34,9 @@
     min-width: 0;
     padding: 7px 10px;
 }
-#scip-params :is(button,select) { cursor: pointer; }
+#solver-params :is(button,select) { cursor: pointer; }
 @media (forced-colors: none) {
-    #scip-params select {
+    #solver-params select {
         appearance: none;
         padding-right: 32px;
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%23828b9b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -44,11 +44,11 @@
         background-position: right 10px center;
     }
 }
-#scip-params button { background: transparent; font-weight: 500; white-space: nowrap; }
-#scip-params button:hover:not(:disabled) { background: var(--bg-hover); }
-#scip-params button:disabled { cursor: default; opacity: .46; }
-#scip-params :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-#scip-params :is(header,footer), .sp-overview, .sp-tools {
+#solver-params button { background: transparent; font-weight: 500; white-space: nowrap; }
+#solver-params button:hover:not(:disabled) { background: var(--bg-hover); }
+#solver-params button:disabled { cursor: default; opacity: .46; }
+#solver-params :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#solver-params :is(header,footer), .sp-overview, .sp-tools {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -56,16 +56,16 @@
     border-bottom: var(--sp-line);
 }
 #sp-title { font: 600 19px var(--font-body); letter-spacing: -.5px; margin-right: auto; }
-#scip-params header a { color: var(--text-secondary); text-decoration: none; }
-#scip-params header .sp-close { font-size: 23px; border: 0; padding: 0 6px; color: var(--text-secondary); }
+#solver-params header a { color: var(--text-secondary); text-decoration: none; }
+#solver-params header .sp-close { font-size: 23px; border: 0; padding: 0 6px; color: var(--text-secondary); }
 .sp-switch { display:flex; background:var(--bg); padding:3px; border-radius:9px; }
-#scip-params .sp-switch button { padding: 5px 12px; color: var(--text-secondary); border: 0; }
-#scip-params .sp-switch button[aria-pressed=true] { background:var(--bg-hover); color:var(--text); box-shadow:0 1px 3px #0001; }
+#solver-params .sp-switch button { padding: 5px 12px; color: var(--text-secondary); border: 0; }
+#solver-params .sp-switch button[aria-pressed=true] { background:var(--bg-hover); color:var(--text); box-shadow:0 1px 3px #0001; }
 #sp-presets { padding:16px 22px 0; display:grid; grid-template-columns:1.2fr 1fr 1fr 1fr; gap:14px; }
 #sp-presets label { font-size: 12px; color: var(--text-secondary); font-weight:500; }
 #sp-presets select { width:100%; margin-top:5px; color:var(--text); font-size:13px; }
 .sp-overview { justify-content:space-between; color:var(--text-secondary); padding-block:8px 12px; font-size:12px; }
-#scip-params #sp-changes { border:0; color:var(--sp-link); padding:2px; }
+#solver-params #sp-changes { border:0; color:var(--sp-link); padding:2px; }
 .sp-body { display:flex; flex:1; min-height:0; }
 #sp-nav, #sp-rows { overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 #sp-nav { width:195px; padding:10px 6px 10px 10px; background:var(--bg-raised); border-right:var(--sp-line); }
@@ -85,30 +85,30 @@
 .sp-meta { font-size:11.5px; color:var(--text-secondary); overflow-wrap:anywhere; }
 .sp-edited label, .sp-edited .sp-control { color:var(--sp-link); }
 .sp-control { display:grid; grid-template-columns:1fr 26px; align-items:center; gap:4px; }
-#scip-params .sp-control :is(input,select) { font: 13px var(--font-mono); width:100%; }
-#scip-params .sp-control button { border:0; padding:2px; font-size:18px; }
-#scip-params .sp-control button:disabled { visibility:hidden; }
-#scip-params .sp-error { grid-column:1/-1; color:var(--scale-5); font-size:12px; overflow-wrap:anywhere; }
+#solver-params .sp-control :is(input,select) { font: 13px var(--font-mono); width:100%; }
+#solver-params .sp-control button { border:0; padding:2px; font-size:18px; }
+#solver-params .sp-control button:disabled { visibility:hidden; }
+#solver-params .sp-error { grid-column:1/-1; color:var(--scale-5); font-size:12px; overflow-wrap:anywhere; }
 .sp-error:empty { display:none; }
-#scip-params [aria-invalid=true] { border-color:var(--scale-5); }
-#scip-params footer { border-top:var(--sp-line); border-bottom:0; }
+#solver-params [aria-invalid=true] { border-color:var(--scale-5); }
+#solver-params footer { border-top:var(--sp-line); border-bottom:0; }
 #sp-status { flex:1; }
-#scip-params #sp-save { background:var(--accent); color:white; border-color:transparent; }
-#scip-params #sp-save:hover { background:#1d4ed8; }
+#solver-params #sp-save { background:var(--accent); color:white; border-color:transparent; }
+#solver-params #sp-save:hover { background:#1d4ed8; }
 #sp-raw { padding:18px 22px; gap:12px; }
 #sp-raw #sp-source { flex:1; resize:none; padding:16px; font:13px/1.7 var(--font-mono); }
 .sp-empty { padding-block:30px; text-align:center; color:var(--text-secondary); }
 @media (max-width:760px) {
-    #scip-params { width:100vw; height:100dvh; border:0; border-radius:0; }
-    #scip-params :is(header,footer), .sp-tools, .sp-overview { padding:10px 14px; gap:8px; }
+    #solver-params { width:100vw; height:100dvh; border:0; border-radius:0; }
+    #solver-params :is(header,footer), .sp-tools, .sp-overview { padding:10px 14px; gap:8px; }
     #sp-title { font-size:16px; }
-    #scip-params .sp-switch button { padding:5px 7px; font-size:12px; }
+    #solver-params .sp-switch button { padding:5px 7px; font-size:12px; }
     #sp-presets { grid-template-columns:1fr 1fr; padding:10px 14px 0; gap:8px; }
-    #sp-nav, #sp-count, #scip-params header a { display:none; }
+    #sp-nav, #sp-count, #solver-params header a { display:none; }
     #sp-category { display:block; max-width:38%; }
     #sp-rows { padding-inline:14px 8px; }
     .sp-row { grid-template-columns:1fr; gap:8px; padding:12px 0; }
-    #scip-params footer { flex-wrap:wrap; }
+    #solver-params footer { flex-wrap:wrap; }
     #sp-status { order:-1; flex-basis:100%; }
     #sp-clear { margin-right:auto; }
 }
@@ -126,10 +126,10 @@
 }
 
 .sp-shortcuts { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
-#scip-params .sp-shortcuts button {
+#solver-params .sp-shortcuts button {
     background:var(--bg-raised); padding:3px 9px; font-size:12px; color:var(--text-secondary);
 }
-#scip-params .sp-shortcuts button:is(:hover,[aria-pressed=true]) {
+#solver-params .sp-shortcuts button:is(:hover,[aria-pressed=true]) {
     background:var(--accent-dim); border-color:var(--sp-link); color:var(--sp-link);
 }
 

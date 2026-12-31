@@ -1257,7 +1257,7 @@ function doSolveMip() {
     // Terminate previous worker if any
     if (solveWorker) solveWorker.terminate();
 
-    solveWorker = new Worker('./solve-worker.js?v=5');
+    solveWorker = new Worker('./solve-worker.js?v=6');
 
     solveWorker.onmessage = function(e) {
         const msg = e.data;
@@ -1522,7 +1522,7 @@ document.querySelectorAll('.solver-option').forEach(btn => {
     });
 });
 
-// --- Solver parameters (gear popover) ---
+// --- Solver parameters ---
 // Plain-text lines: "key = value" or "key value"; "#" starts a comment.
 // Persisted in localStorage per solver.
 function solverParamsKey(solver) { return 'mipviz:solver-params:' + solver; }
@@ -1562,72 +1562,8 @@ function updateSolverSettingsIndicator() {
     btn.title = 'Solver parameters (' + currentSolver.toUpperCase() + ')';
 }
 
-(function initSolverSettingsPopover() {
-    var btn = document.getElementById('solver-settings-btn');
-    var pop = document.getElementById('solver-settings-popover');
-    var text = document.getElementById('solver-settings-text');
-    var title = document.getElementById('solver-settings-title');
-    var hint = document.getElementById('solver-settings-hint');
-    var saveBtn = document.getElementById('solver-settings-save');
-    var clearBtn = document.getElementById('solver-settings-clear');
-    var closeBtn = document.getElementById('solver-settings-close');
-    if (!btn || !pop) return;
-
-    var PLACEHOLDERS = {
-        scip: '# one per line\n# e.g. limits/time = 10\n#      presolve/maxrounds = 0',
-        highs: '# one per line\n# e.g. time_limit = 10\n#      presolve = off\n#      mip_rel_gap = 1e-4'
-    };
-    var DOCS_URLS = {
-        scip: 'https://www.scipopt.org/doc/html/PARAMETERS.php',
-        highs: 'https://ergo-code.github.io/HiGHS/dev/options/definitions/'
-    };
-    var docsLink = document.getElementById('solver-settings-docs');
-
-    function open() {
-        if (currentSolver === 'scip') {
-            openScipParameters();
-            return;
-        }
-        title.textContent = 'Parameters — ' + currentSolver.toUpperCase();
-        text.value = loadSolverParams(currentSolver);
-        text.placeholder = PLACEHOLDERS[currentSolver] || '';
-        if (docsLink) docsLink.href = DOCS_URLS[currentSolver] || '#';
-        hint.textContent = '';
-        hint.classList.remove('error');
-        pop.classList.remove('hidden');
-        setTimeout(function() { text.focus(); }, 0);
-    }
-    function close() { pop.classList.add('hidden'); }
-
-    btn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        if (pop.classList.contains('hidden')) open(); else close();
-    });
-    closeBtn.addEventListener('click', close);
-    saveBtn.addEventListener('click', function() {
-        saveSolverParams(currentSolver, text.value);
-        hint.textContent = 'Saved.';
-        hint.classList.remove('error');
-        updateSolverSettingsIndicator();
-    });
-    clearBtn.addEventListener('click', function() {
-        text.value = '';
-        saveSolverParams(currentSolver, '');
-        hint.textContent = 'Cleared.';
-        hint.classList.remove('error');
-        updateSolverSettingsIndicator();
-    });
-    document.addEventListener('click', function(e) {
-        if (pop.classList.contains('hidden')) return;
-        if (pop.contains(e.target) || btn.contains(e.target)) return;
-        close();
-    });
-    document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape' && !pop.classList.contains('hidden')) close();
-    });
-
-    updateSolverSettingsIndicator();
-})();
+document.getElementById('solver-settings-btn').addEventListener('click', () => openSolverParameters(currentSolver));
+updateSolverSettingsIndicator();
 
 // --- Cliques & Implications ---
 let cliquesImplicationsData = null;
@@ -6540,8 +6476,8 @@ function applyHashFilters(params) {
 // Load instance from URL on page load
 (function() {
     var params = parseHashParams();
-    if (['#parameters', '#parameters=limits'].includes(location.hash)) {
-        openScipParameters();
+    if (parameterLinks.has(location.hash)) {
+        openSolverParameters(parameterLinks.get(location.hash));
     } else if (params.url !== undefined || params.from !== undefined) {
         modelImport.load(params);
     } else if (params.instance) {
@@ -6554,8 +6490,8 @@ function applyHashFilters(params) {
     // Handle hash changes while on the same page (e.g. nav search)
     window.addEventListener('hashchange', function() {
         var p = parseHashParams();
-        if (['#parameters', '#parameters=limits'].includes(location.hash)) {
-            openScipParameters();
+        if (parameterLinks.has(location.hash)) {
+            openSolverParameters(parameterLinks.get(location.hash));
         } else if (p.url !== undefined || p.from !== undefined) {
             location.reload();
         } else if (p.instance) {

@@ -24,6 +24,7 @@ echo "Linking with emcc..."
 mkdir -p "$SCRIPT_DIR/dist"
 emcc \
     $WASM_LIB \
+    "$SCRIPT_DIR/src/highs_options.cpp" -I "$TARGET_DIR"/build/lio-highs-*/out/include/highs -std=c++17 \
     $HIGHS_LIB \
     "$SCIP_LIB_DIR"/libscip.a \
     "$SCIP_LIB_DIR"/libsoplex*.a \
@@ -34,7 +35,7 @@ emcc \
     -sEXPORT_NAME=MipVizWasm \
     -sSTACK_SIZE=4194304 \
     -sALLOW_MEMORY_GROWTH=1 \
-    -sEXPORTED_FUNCTIONS='["_mipviz_alloc","_mipviz_free","_mipviz_scip_parameters","_mipviz_parse_model","_mipviz_parse_model_scip","_mipviz_presolve_model","_mipviz_presolve_model_scip","_mipviz_get_reductions","_mipviz_get_reductions_cub","_mipviz_get_cliques","_mipviz_get_cliques_highs","_mipviz_get_cliques_scip","_mipviz_get_symmetry_scip","_mipviz_solve_root_lp","_mipviz_explore_tableau","_mipviz_solve_lp_with_extra_rows","_mipviz_solve_mip","_mipviz_solve_mip_scip","_mipviz_solve_constraint_subset","_mipviz_get_root_cuts","_mipviz_get_root_cuts_scip","_mipviz_result_ptr","_mipviz_result_len","_mipviz_free_result","_malloc","_free"]' \
+    -sEXPORTED_FUNCTIONS='["_mipviz_alloc","_mipviz_free","_mipviz_scip_parameters","_mipviz_highs_parameters","_mipviz_parse_model","_mipviz_parse_model_scip","_mipviz_presolve_model","_mipviz_presolve_model_scip","_mipviz_get_reductions","_mipviz_get_reductions_cub","_mipviz_get_cliques","_mipviz_get_cliques_highs","_mipviz_get_cliques_scip","_mipviz_get_symmetry_scip","_mipviz_solve_root_lp","_mipviz_explore_tableau","_mipviz_solve_lp_with_extra_rows","_mipviz_solve_mip","_mipviz_solve_mip_scip","_mipviz_solve_constraint_subset","_mipviz_get_root_cuts","_mipviz_get_root_cuts_scip","_mipviz_result_ptr","_mipviz_result_len","_mipviz_free_result","_malloc","_free"]' \
     -sEXPORTED_RUNTIME_METHODS='["ccall","cwrap","FS","UTF8ToString","stringToUTF8","lengthBytesUTF8","HEAPU8"]' \
     -sFORCE_FILESYSTEM=1 \
     --js-library "$SCRIPT_DIR/src/mipviz_log.js" \

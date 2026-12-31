@@ -81,43 +81,16 @@ unsafe fn read_str<'a>(ptr: *const u8, len: usize) -> &'a str {
     unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr, len)) }
 }
 
-// Parse "key = value" / "key value" lines from the textarea. "#" starts a
-// comment. Returns an iterator of owned (key, value) pairs, one per line.
-fn parse_solver_params(text: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for raw in text.lines() {
-        let line = match raw.split('#').next() {
-            Some(s) => s.trim(),
-            None => continue,
-        };
-        if line.is_empty() {
-            continue;
-        }
-        let (k, v) = if let Some(eq) = line.find('=') {
-            (line[..eq].trim(), line[eq + 1..].trim())
-        } else if let Some(ws) = line.find(char::is_whitespace) {
-            (line[..ws].trim(), line[ws..].trim())
-        } else {
-            (line, "")
-        };
-        if k.is_empty() {
-            continue;
-        }
-        out.push((k.to_string(), v.to_string()));
-    }
-    out
-}
-
 // Apply `key = value` lines to a raw HiGHS instance using the generic
-// Highs_setOptionValue setter (HiGHS parses the string per the registered
+// Highs_setStringOptionValue setter (HiGHS parses the string per the registered
 // option type). Returns an error listing the first bad key.
 unsafe fn apply_highs_params(highs: *mut std::os::raw::c_void, text: &str) -> Result<(), String> {
-    use lio_highs::ffi::Highs_setOptionValue;
+    use lio_highs::ffi::Highs_setStringOptionValue;
     use std::ffi::CString;
-    for (k, v) in parse_solver_params(text) {
+    for (k, v) in mipviz::parse_highs_options(text)? {
         let c_key = CString::new(k.as_bytes()).map_err(|_| format!("invalid option name: {}", k))?;
         let c_val = CString::new(v.as_bytes()).map_err(|_| format!("invalid option value for {}: {:?}", k, v))?;
-        let status = unsafe { Highs_setOptionValue(highs, c_key.as_ptr(), c_val.as_ptr()) };
+        let status = unsafe { Highs_setStringOptionValue(highs, c_key.as_ptr(), c_val.as_ptr()) };
         if status != 0 {
             return Err(format!("HiGHS rejected parameter '{}' = '{}' (status {})", k, v, status));
         }
@@ -532,6 +505,7 @@ pub extern "C" fn mipviz_solve_mip(
             11 => "ObjectiveTarget",
             13 => "TimeLimit",
             14 => "IterationLimit",
+            16 => "SolutionLimit",
             _ => "Unknown",
         };
 
@@ -634,17 +608,17 @@ pub extern "C" fn mipviz_get_root_cuts(
         Highs_startCallback(highs, kHighsCallbackLogging);
         Highs_startCallback(highs, kHighsCallbackMipGetCutPool);
 
-        // Cut indices come back in whichever column space HiGHS solves on.
-        // Disable internal presolve so they match the loaded model.
-        let off_key = CString::new("presolve").unwrap();
-        let off_val = CString::new("off").unwrap();
-        Highs_setOptionValue(highs, off_key.as_ptr(), off_val.as_ptr());
-
         if let Err(e) = apply_highs_params(highs, params) {
             set_error(e);
             Highs_destroy(highs);
             return 1;
         }
+
+        // Cut indices come back in whichever column space HiGHS solves on.
+        // Disable internal presolve so they match the loaded model.
+        let off_key = CString::new("presolve").unwrap();
+        let off_val = CString::new("off").unwrap();
+        Highs_setStringOptionValue(highs, off_key.as_ptr(), off_val.as_ptr());
 
         let status = Highs_readModel(highs, c_path.as_ptr());
         if status != 0 {

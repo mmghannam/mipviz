@@ -14,7 +14,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Parse `key = value` / `key value` lines from the textarea. `#` starts a
 /// comment. Skips blank lines.
-fn parse_param_lines(text: &str) -> Vec<(String, String)> {
+pub fn parse_highs_options(text: &str) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for raw in text.lines() {
         let line = match raw.split('#').next() {
@@ -34,66 +34,28 @@ fn parse_param_lines(text: &str) -> Vec<(String, String)> {
         if k.is_empty() {
             continue;
         }
+        // This build has no pthread support. A second scheduler thread traps
+        // inside WASM even though the generic HiGHS option accepts it.
+        #[cfg(target_arch = "wasm32")]
+        if k == "threads" && !matches!(v.parse::<i32>(), Ok(0 | 1)) {
+            return Err("HiGHS in the browser supports threads = 0 (automatic) or 1.".into());
+        }
         out.push((k.to_string(), v.to_string()));
     }
-    out
+    Ok(out)
 }
 
-/// Apply user-supplied HiGHS options to a `lio_highs::Model`. We don't get
-/// direct access to the raw pointer (`HighsOptionValue` is sealed), so we
-/// guess a type from the value string and try typed setters in order.
-/// `Model::set_option` panics on a wrong-type rejection, so each attempt is
-/// wrapped in `catch_unwind`. Returns an error listing any keys all attempts
-/// rejected.
+/// HiGHS parses strings according to the registered option type, including
+/// numbers and booleans. Guessing a type first can abort a WASM solve.
 fn apply_highs_options(model: &mut lio_highs::Model, text: &str) -> Result<(), String> {
-    if text.trim().is_empty() {
-        return Ok(());
-    }
-    // Suppress panic messages from the rejected typed attempts.
-    let prev_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-
-    enum Typed { Bool(bool), Int(i32), Float(f64), Str }
-    let mut failed: Vec<String> = Vec::new();
-    for (k, v) in parse_param_lines(text) {
-        let lower = v.to_ascii_lowercase();
-        let order: Vec<Typed> = if matches!(lower.as_str(), "true" | "false" | "on" | "off" | "yes" | "no") {
-            vec![Typed::Bool(matches!(lower.as_str(), "true" | "on" | "yes")), Typed::Str]
-        } else if let Ok(n) = v.parse::<i32>() {
-            vec![Typed::Int(n), Typed::Float(n as f64), Typed::Str]
-        } else if let Ok(f) = v.parse::<f64>() {
-            vec![Typed::Float(f), Typed::Str]
-        } else {
-            vec![Typed::Str]
-        };
-
-        let mut ok = false;
-        for ty in order {
-            let k_clone = k.clone();
-            let v_clone = v.clone();
-            let result = catch_unwind(AssertUnwindSafe(|| match ty {
-                Typed::Bool(b) => model.set_option(k_clone, b),
-                Typed::Int(n) => model.set_option(k_clone, n),
-                Typed::Float(f) => model.set_option(k_clone, f),
-                Typed::Str => model.set_option(k_clone.as_bytes(), v_clone.as_bytes()),
-            }));
-            if result.is_ok() {
-                ok = true;
-                break;
-            }
-        }
-        if !ok {
-            failed.push(format!("{} = {}", k, v));
+    for (key, value) in parse_highs_options(text)? {
+        if catch_unwind(AssertUnwindSafe(|| {
+            model.set_option(key.as_bytes(), value.as_str());
+        })).is_err() {
+            return Err(format!("HiGHS rejected parameter {key} = {value}"));
         }
     }
-
-    std::panic::set_hook(prev_hook);
-
-    if failed.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("HiGHS rejected parameter(s): {}", failed.join("; ")))
-    }
+    Ok(())
 }
 
 fn build_model_response(

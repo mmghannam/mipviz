@@ -35,7 +35,7 @@ const { chromium } = require('playwright');
             buffer: Buffer.from('Maximize\n obj: x + y\nSubject To\n cap: 2 x + 2 y <= 5\nGenerals\n x y\nEnd\n')
         });
         const gear = page.locator('#solver-settings-btn');
-        const dialog = page.locator('#scip-params');
+        const dialog = page.locator('#solver-params');
         const field = name => dialog.getByLabel(name, {exact: true});
         const category = name => page.locator('#sp-nav [data-key="' + name + '"]').click();
         const saved = () => page.evaluate(() => loadSolverParams('scip'));
@@ -104,8 +104,8 @@ const { chromium } = require('playwright');
         assert.equal(await saved(), '');
         await page.click('[data-solver="highs"]');
         await gear.click();
-        await page.locator('#solver-settings-text').waitFor();
-        assert.ok(await dialog.isHidden());
+        await dialog.waitFor();
+        assert.equal(await page.textContent('#sp-title'), 'HiGHS parameters');
         assert.deepEqual(errors, []);
         console.log('SCIP parameter catalog, presets, overrides, validation, solver isolation and mobile layout passed');
     } finally { await browser.close(); }

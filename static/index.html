@@ -9,8 +9,8 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/shepherd.js@11.2.0/dist/css/shepherd.css"/>
-    <link rel="stylesheet" href="./style.css?v=108">
-    <link rel="stylesheet" href="./scip-parameters.css?v=5">
+    <link rel="stylesheet" href="./style.css?v=109">
+    <link rel="stylesheet" href="./solver-parameters.css?v=5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -74,7 +74,9 @@
             <div class="try-example">
                 <a href="#" class="try-instance-btn" id="try-random-btn" title="Press R">try a random instance (r)</a>
                 <span class="try-example-sep">&middot;</span>
-                <a class="try-instance-btn" href="#parameters">explore SCIP parameters</a>
+                <a class="try-instance-btn" href="#parameters">SCIP parameters</a>
+                <span class="try-example-sep">&middot;</span>
+                <a class="try-instance-btn" href="#parameters=highs">HiGHS parameters</a>
                 <span class="try-example-sep">&middot;</span>
                 <button id="tour-btn" class="try-instance-btn tour-btn" title="Press T">take a tour (t)</button>
             </div>
@@ -108,19 +110,6 @@
                     <button class="solver-settings-btn" id="solver-settings-btn" title="Solver parameters" aria-label="Solver parameters">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                     </button>
-                </div>
-                <div id="solver-settings-popover" class="solver-settings-popover hidden">
-                    <div class="solver-settings-header">
-                        <span id="solver-settings-title">Solver parameters</span>
-                        <a id="solver-settings-docs" class="solver-settings-docs" target="_blank" rel="noopener noreferrer">docs &#8599;</a>
-                        <button class="solver-settings-close" id="solver-settings-close" aria-label="Close">&times;</button>
-                    </div>
-                    <textarea id="solver-settings-text" class="solver-settings-text" spellcheck="false" autocomplete="off"></textarea>
-                    <div class="solver-settings-actions">
-                        <span class="solver-settings-hint" id="solver-settings-hint"></span>
-                        <button class="btn-ghost solver-settings-clear" id="solver-settings-clear">Clear</button>
-                        <button class="btn-ghost solver-settings-save" id="solver-settings-save">Save</button>
-                    </div>
                 </div>
             </div>
             <div class="results-actions">
@@ -309,14 +298,14 @@
     </footer>
 
     <!-- Solve MIP Modal -->
-    <dialog id="scip-params" aria-labelledby="sp-title">
+    <dialog id="solver-params" aria-labelledby="sp-title">
         <header>
             <h2 id="sp-title">SCIP parameters</h2>
             <div class="sp-switch">
                 <button id="sp-explore" aria-pressed="true">Explore</button>
                 <button id="sp-text" aria-pressed="false">.set text</button>
             </div>
-            <a href="https://www.scipopt.org/doc/html/PARAMETERS.php" target="_blank" rel="noopener noreferrer">Docs ↗</a>
+            <a id="sp-docs" href="https://www.scipopt.org/doc/html/PARAMETERS.php" target="_blank" rel="noopener noreferrer">Docs ↗</a>
             <button type="button" class="sp-close" aria-label="Close settings">×</button>
         </header>
         <section id="sp-browser">
@@ -337,7 +326,7 @@
         </section>
         <section id="sp-raw" hidden>
             <div class="sp-files">
-                <p>SCIP reads emphasis settings first, then individual overrides.</p>
+                <p id="sp-help">SCIP reads emphasis settings first, then individual overrides.</p>
                 <input type="file" id="sp-file" accept=".set,.txt" hidden>
                 <button id="sp-import">Open .set</button>
                 <button id="sp-export">Download .set</button>
@@ -372,20 +361,20 @@
 
     <script src="./star-count.js?v=1"></script>
     <script>window.__wasmAvailable = false;</script>
-    <script src="./mipviz_wasm.js?v=params1" onload="window.__wasmAvailable=true" onerror=""></script>
+    <script src="./mipviz_wasm.js?v=params2" onload="window.__wasmAvailable=true" onerror=""></script>
     <script src="./theme.js?v=1"></script>
     <script src="./config.js?v=1"></script>
-    <script src="./api.js?v=10"></script>
+    <script src="./api.js?v=11"></script>
     <script src="./marked.min.js"></script>
     <script src="./nav-search.js?v=2"></script>
     <script src="./vendor/xz-decompress-0.2.3.min.js"></script>
     <script src="./external-import.js?v=4"></script>
     <script src="./qs.js?v=1"></script>
     <script src="./objective-matrix.js?v=1"></script>
-    <script src="./scip-parameters.js?v=4"></script>
-    <script src="./app.js?v=105"></script>
+    <script src="./solver-parameters.js?v=4"></script>
+    <script src="./app.js?v=106"></script>
     <script src="./tableau-gmi.js?v=1"></script>
-    <script src="./tableau.js?v=13"></script>
+    <script src="./tableau.js?v=14"></script>
     <script src="./tableau-gmi-ui.js?v=1"></script>
     <script src="./dirpicker.js?v=1"></script>
     <script src="./lagrangian.js?v=7"></script>

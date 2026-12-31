@@ -3,7 +3,7 @@
 const API = (() => {
     let Module = null;
     let wasmReady = false;
-    let wasmReadyPromise = MipVizWasm({ locateFile: path => path + "?v=params1" }).then(mod => {
+    let wasmReadyPromise = MipVizWasm({ locateFile: path => path + "?v=params2" }).then(mod => {
         Module = mod;
         wasmReady = true;
     });
@@ -34,10 +34,11 @@ const API = (() => {
     }
 
     // A blank request describes the loaded build. Presets return only differences.
-    function scipParameters(settings = '') {
+    function solverParameters(solver, settings = '') {
         const input = writeString(settings);
         try {
-            const status = Module._mipviz_scip_parameters(input.ptr, input.len);
+            const get = solver === 'highs' ? Module._mipviz_highs_parameters : Module._mipviz_scip_parameters;
+            const status = get(input.ptr, input.len);
             const result = readResult();
             if (status !== 0) throw new Error(result.error);
             return result;
@@ -384,7 +385,7 @@ const API = (() => {
 
     return {
         ensureReady,
-        scipParameters,
+        solverParameters,
         parseModel,
         presolveModel,
         getReductions,

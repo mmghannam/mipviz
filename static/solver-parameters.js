@@ -1,10 +1,14 @@
-// The solve worker still receives a normal .set file. Keep comments and
+// The solve worker still receives a native settings file. Keep comments and
 // untouched assignments when switching between the two views.
-const openScipParameters = (() => {
+const parameterLinks = new Map([
+    ['#parameters', 'scip'], ['#parameters=limits', 'scip'], ['#parameters=highs', 'highs']
+]);
+
+const openSolverParameters = (() => {
     const $ = id => document.getElementById('sp-' + id);
-    const dialog = document.getElementById('scip-params');
+    const dialog = document.getElementById('solver-params');
     const source = $('source'), search = $('search'), rows = $('rows');
-    const common = ['limits/time', 'limits/gap', 'limits/nodes', 'limits/solutions',
+    const scipCommon = ['limits/time', 'limits/gap', 'limits/nodes', 'limits/solutions',
         'limits/memory', 'limits/absgap', 'randomization/randomseedshift',
         'presolving/maxrounds', 'separating/maxroundsroot', 'numerics/feastol',
         'display/verblevel', 'display/freq'];
@@ -16,6 +20,30 @@ const openScipParameters = (() => {
         'limits/solutions': {'First': '1', '10': '10', '100': '100', 'No limit': '-1'},
         'limits/memory': {'256 MB': '256', '512 MB': '512', '1024 MB': '1024'}
     };
+    shortcuts.time_limit = shortcuts['limits/time'];
+    shortcuts.mip_rel_gap = shortcuts['limits/gap'];
+    shortcuts.mip_max_nodes = {'Root only': '1', '1k': '1000', '10k': '10000'};
+    shortcuts.mip_max_improving_sols = {'First': '1', '10': '10', '100': '100'};
+    const highsCommon = ['time_limit', 'mip_rel_gap', 'mip_max_nodes', 'mip_abs_gap',
+        'mip_max_improving_sols', 'random_seed', 'mip_heuristic_effort', 'mip_detect_symmetry',
+        'mip_feasibility_tolerance', 'primal_feasibility_tolerance', 'dual_feasibility_tolerance',
+        'output_flag'];
+    const highsControls = {solver: 'LP solver', presolve: 'Presolve',
+        mip_lp_solver: 'MIP LP solver', run_crossover: 'IPM crossover'};
+    function highsGroup(name) {
+        if (/^(time_limit|objective_(bound|target)|mip_(abs_gap|rel_gap|max_(nodes|improving_sols|leaves|stall_nodes))|.+_iteration_limit)$/.test(name)) return 'limits';
+        if (name.startsWith('mip_heuristic')) return 'heuristics';
+        if (name.startsWith('mip_separation')) return 'separating';
+        if (name.startsWith('mip_')) return 'MIP';
+        if (name.includes('presolve')) return 'presolving';
+        if (name.includes('simplex') || name.startsWith('factor_')) return 'simplex';
+        if (/^(ip[mx]|hipo|run_crossover|start_crossover)/.test(name)) return 'Interior point';
+        if (name.startsWith('pdlp_')) return 'PDLP';
+        if (name.startsWith('qp_')) return 'QP';
+        if (/tolerance|scale|infinite|matrix_value/.test(name)) return 'numerics';
+        if (/file|^write_|^log_|_log$|output_flag/.test(name)) return 'Files and logs';
+        return 'general';
+    }
     const emphasis = {
         '': ['Default', 'Use SCIP defaults as the starting point.'],
         feasibility: ['Feasibility', 'Focus on finding feasible solutions quickly.'],
@@ -30,6 +58,8 @@ const openScipParameters = (() => {
     const groups = ['global', 'heuristics', 'presolving', 'separating'];
     const selectors = new Map();
     const categories = new Map();
+    const catalogs = new Map();
+    let solver, highs, suffix;
     let catalog, selected, lines, overrides, baseline, matching, limit;
     const label = s => s.charAt(0).toUpperCase() + s.slice(1);
     function element(tag, text, cls) {
@@ -49,8 +79,7 @@ const openScipParameters = (() => {
         $('explore').setAttribute('aria-pressed', !raw);
         (raw ? source : search).focus();
     }
-    function setup() {
-        catalog = API.scipParameters();
+    function setupScip() {
         for (const group of groups) {
             const field = element('label', group === 'global' ? 'Emphasis' : label(group));
             const select = element('select');
@@ -80,13 +109,41 @@ const openScipParameters = (() => {
                 if ($('raw').hidden) trigger.focus();
             };
         }
+    }
+    function setupHighs() {
+        for (const [name, title] of Object.entries(highsControls)) {
+            const field = element('label', title);
+            const select = element('select');
+            select.id = 'sp-quick-' + name;
+            select.setAttribute('aria-label', title);
+            for (const value of catalog[name].range) {
+                select.add(new Option(value === 'choose' ? 'Automatic' : value === 'simplex' ? 'Simplex' : value.toUpperCase(), value));
+            }
+            select.onchange = () => {
+                edit(name, select.value === catalog[name].value ? undefined : select.value);
+                render();
+            };
+            selectors.set(name, select);
+            field.append(select);
+            $('presets').append(field);
+        }
+    }
+    function setup() {
+        if (!catalogs.has(solver)) catalogs.set(solver, API.solverParameters(solver));
+        catalog = catalogs.get(solver);
+        selectors.clear();
+        categories.clear();
+        for (const id of ['presets', 'category', 'nav']) $(id).replaceChildren();
+        if (highs) setupHighs();
+        else setupScip();
+        const common = highs ? highsCommon : scipCommon;
         const all = Object.keys(catalog);
         categories.set('Common', common.filter(k => catalog[k]));
         categories.set('limits', []);
         categories.set('Modified', []);
         categories.set('All parameters', all);
         for (const name of all) {
-            const group = name.split('/')[0];
+            const group = highs ? highsGroup(name) : name.split('/')[0];
             if (!categories.has(group)) categories.set(group, []);
             categories.get(group).push(name);
         }
@@ -106,22 +163,49 @@ const openScipParameters = (() => {
     }
 
     function validate(param, value) {
+        if (highs && param.kind === 'string' && value.includes('#')) return 'The # character starts a comment.';
         if (param.kind === 'string') return /["\r\n\0]/.test(value) ? 'Use text without double quotes or line breaks.' : '';
-        if (param.kind === 'bool' || param.kind === 'char') {
+        if (['bool', 'char', 'choice'].includes(param.kind)) {
             return param.range.includes(value) ? '' : 'Choose ' + param.range.join(' or ') + '.';
         }
         const real = param.kind === 'real';
+        if (highs && real && ['inf', '-inf'].includes(value) && param.range.includes(value)) return '';
         if (real ? !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) : !/^[+-]?\d+$/.test(value)) {
             return real ? 'Enter a number.' : 'Enter an integer.';
         }
         const cast = real ? Number : BigInt;
         const x = cast(value);
-        return x < cast(param.range[0]) || x > cast(param.range[1]) ? 'Outside the allowed range.' : '';
+        const [low, high] = param.range;
+        return (real && !Number.isFinite(x)) || (low !== '-inf' && x < cast(low)) ||
+            (high !== 'inf' && x > cast(high)) ? 'Outside the allowed range.' : '';
     }
 
+    function parseHighs() {
+        baseline = {};
+        lines = source.value.split('\n').map((text, index) => {
+            if (/^\s*(#|$)/.test(text)) return {text};
+            const fail = msg => { throw new Error('Line ' + (index + 1) + ' · ' + msg); };
+            const match = text.match(/^\s*([^\s=#]+)(?:\s*=\s*|\s+)([^#]*?)(?:\s*(#.*))?$/);
+            if (!match) fail('Expected name = value.');
+            const [, name, raw, comment] = match;
+            if (!Object.hasOwn(catalog, name)) fail('Unknown HiGHS option ' + name);
+            const p = catalog[name];
+            let value = raw.trim();
+            if (p.kind === 'bool') {
+                if (/^(true|on|yes|1)$/i.test(value)) value = 'true';
+                else if (/^(false|off|no|0)$/i.test(value)) value = 'false';
+            }
+            const error = validate(p, value);
+            if (error) fail(name + ' · ' + error);
+            overrides.set(name, value);
+            return {text, name, comment, fix: ''};
+        });
+        updateCount();
+    }
     function parse() {
         for (const input of selectors.values()) input.value = '';
         overrides = new Map();
+        if (highs) return parseHighs();
         const header = [];
         const seen = new Set();
         lines = source.value.split('\n').map((text, index) => {
@@ -154,7 +238,7 @@ const openScipParameters = (() => {
             overrides.set(name, value);
             return {text, name, comment: m[4], fix: m[3] || ''};
         });
-        baseline = header.length ? API.scipParameters(header.join('\n') + '\n') : {};
+        baseline = header.length ? API.solverParameters(solver, header.join('\n') + '\n') : {};
         const active = $('global').value;
         const [title, description] = emphasis[active];
         for (const group of groups.slice(1)) {
@@ -165,6 +249,12 @@ const openScipParameters = (() => {
     }
 
     function updateCount() {
+        if (highs) {
+            for (const [name, select] of selectors) select.value = overrides.get(name) ?? catalog[name].value;
+            $('summary').textContent = overrides.get('solve_relaxation') === 'true'
+                ? 'Solve relaxation is on. HiGHS will ignore integrality.'
+                : 'Automatic lets HiGHS choose an algorithm for the model.';
+        }
         const keys = new Set([...Object.keys(baseline), ...overrides.keys()]);
         categories.set('Modified', [...keys].sort());
         $('modified').textContent = keys.size;
@@ -184,7 +274,7 @@ const openScipParameters = (() => {
                 line.text = line.comment;
                 line.name = undefined;
             } else if (!existing || line === existing) {
-                const encoded = catalog[name].kind === 'string' ? '"' + value + '"' : value;
+                const encoded = !highs && catalog[name].kind === 'string' ? '"' + value + '"' : value;
                 line.text = name + ' = ' + encoded + line.fix + (line.comment ? ' ' + line.comment : '');
             }
         }
@@ -192,7 +282,7 @@ const openScipParameters = (() => {
         updateCount();
     }
     function display(param, value) {
-        if (param.kind === 'real') {
+        if (param.kind === 'real' && !value.endsWith('inf')) {
             const n = Number(value);
             return Math.abs(n) >= 1e15 ? n.toExponential().replace('e+', 'e') : String(n);
         }
@@ -205,7 +295,8 @@ const openScipParameters = (() => {
         const title = element('label', name);
         title.htmlFor = 'sp-' + name;
         if (p.advanced) title.append(element('small', 'Advanced'));
-        info.append(title, element('p', p.description));
+        const description = p.kind === 'choice' ? p.description.split(':')[0] + ' · ' + p.range.join(', ') : p.description;
+        info.append(title, element('p', description));
         const meta = [p.kind, 'Default ' + display(p, p.value)];
         if (['real', 'int', 'longint'].includes(p.kind)) {
             const [low, high] = p.range.map(v => display(p, v));
@@ -215,7 +306,7 @@ const openScipParameters = (() => {
         if (Object.hasOwn(baseline, name)) meta.push('Preset ' + display(p, baseline[name]));
         info.append(element('div', meta.join('  ·  '), 'sp-meta'));
         const control = element('div', undefined, 'sp-control');
-        const choice = ['bool', 'char'].includes(p.kind);
+        const choice = ['bool', 'char', 'choice'].includes(p.kind);
         const input = element(choice ? 'select' : 'input');
         input.id = title.htmlFor;
         input.setAttribute('aria-label', name);
@@ -299,7 +390,7 @@ const openScipParameters = (() => {
         const plugin = $('plugin').value;
         const names = plugin ? categories.get(key).filter(k => k.startsWith(key + '/' + plugin + '/')) : categories.get(key);
         matching = terms.length ? names.filter(name => {
-            const text = name + ' ' + catalog[name].description.toLowerCase();
+            const text = name.toLowerCase() + ' ' + catalog[name].description.toLowerCase();
             return terms.every(t => text.includes(t));
         }).sort((a,b) => Number(b.startsWith(terms[0])) - Number(a.startsWith(terms[0]))) : names;
         $('count').textContent = resultCount();
@@ -328,7 +419,7 @@ const openScipParameters = (() => {
     }
     dialog.addEventListener('keydown', e => e.stopPropagation());
     dialog.onclose = () => {
-        if (['#parameters', '#parameters=limits'].includes(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+        if (parameterLinks.has(location.hash)) history.replaceState(null, '', location.pathname + location.search);
     };
     $('import').onclick = () => $('file').click();
     $('file').onchange = async () => {
@@ -343,7 +434,7 @@ const openScipParameters = (() => {
     $('export').onclick = () => {
         const download = element('a');
         download.href = URL.createObjectURL(new Blob([source.value.trimEnd() + '\n'], {type: 'text/plain'}));
-        download.download = 'mipviz.set';
+        download.download = 'mipviz' + suffix;
         download.click();
         setTimeout(() => URL.revokeObjectURL(download.href), 1000);
     };
@@ -365,8 +456,8 @@ const openScipParameters = (() => {
     $('save').onclick = () => {
         try {
             parse();
-            if (source.value.trim()) API.scipParameters(source.value + '\n');
-            if (!saveSolverParams('scip', source.value)) throw new Error('Could not save settings in this browser.');
+            if (source.value.trim()) API.solverParameters(solver, source.value + '\n');
+            if (!saveSolverParams(solver, source.value)) throw new Error('Could not save settings in this browser.');
             updateSolverSettingsIndicator();
             dialog.close();
         } catch (e) {
@@ -374,18 +465,33 @@ const openScipParameters = (() => {
             status(e.message, true);
         }
     };
-    return async function open() {
+    return async function open(engine) {
+        solver = engine;
+        highs = solver === 'highs';
+        suffix = highs ? '.options' : '.set';
+        const title = highs ? 'HiGHS' : 'SCIP';
+        $('title').textContent = title + ' parameters';
+        $('docs').href = highs ? 'https://ergo-code.github.io/HiGHS/dev/options/definitions/' :
+            'https://www.scipopt.org/doc/html/PARAMETERS.php';
+        $('text').textContent = suffix + ' text';
+        $('import').textContent = 'Open ' + suffix;
+        $('export').textContent = 'Download ' + suffix;
+        $('file').accept = suffix + ',.txt';
+        $('help').textContent = highs ? 'Enter one HiGHS option per line. Use # for comments.' :
+            'SCIP reads emphasis settings first, then individual overrides.';
+        source.setAttribute('aria-label', title + ' settings text');
+        source.placeholder = highs ? 'presolve = off\ntime_limit = 60' : 'emphasis: feasibility\nlimits/time = 60';
         selected = location.hash === '#parameters=limits' ? 'limits' : 'Common';
         $('plugin').hidden = true;
         $('plugin').replaceChildren();
         search.value = '';
-        source.value = loadSolverParams('scip');
+        source.value = loadSolverParams(solver);
         $('save').disabled = true;
         dialog.showModal();
         $('nav').scrollTop = 0;
         try {
             await API.ensureReady();
-            if (!catalog) setup();
+            setup();
             $('save').disabled = false;
             explore();
         } catch (e) {

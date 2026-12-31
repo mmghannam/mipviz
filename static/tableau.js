@@ -324,7 +324,7 @@ updateTableauVisibility();
 async function requestTableau(model, row, allRows = false, retry = true) {
     if (!tableauWorker) {
         const refresh = retry ? '' : '&refresh=' + Date.now();
-        tableauWorker = new Worker('tableau-worker.js?v=params1' + refresh);
+        tableauWorker = new Worker('tableau-worker.js?v=params2' + refresh);
     }
     const context = lpSolution && lpSolution.tableau_context;
     const solveModel = context ? context.model : model;

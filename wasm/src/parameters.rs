@@ -109,3 +109,109 @@ pub extern "C" fn mipviz_scip_parameters(ptr: *const u8, len: usize) -> i32 {
         0
     }
 }
+
+use lio_highs::ffi::*;
+use std::ffi::{CString, c_char, c_int, c_void};
+
+type Emit = unsafe extern "C" fn(
+    *mut c_void,
+    *const c_char,
+    *const c_char,
+    c_int,
+    *const c_char,
+    f64,
+    f64,
+    f64,
+    *const c_char,
+);
+unsafe extern "C" {
+    fn mipviz_collect_highs_options(highs: *const c_void, context: *mut c_void, emit: Emit);
+}
+
+unsafe extern "C" fn add_highs_option(
+    context: *mut c_void,
+    name: *const c_char,
+    desc: *const c_char,
+    advanced: c_int,
+    kind: *const c_char,
+    number: f64,
+    min: f64,
+    max: f64,
+    text: *const c_char,
+) {
+    unsafe {
+        let options = &mut *context.cast::<Map<String, Value>>();
+        let kind = string(kind);
+        let (value, range) = match kind.as_str() {
+            "bool" => ((number != 0.0).to_string(), json!(["true", "false"])),
+            "string" => (string(text), json!([])),
+            _ => (
+                number.to_string(),
+                json!([min.to_string(), max.to_string()]),
+            ),
+        };
+        options.insert(
+            string(name),
+            json!({
+                "kind": kind, "value": value, "range": range,
+                "description": string(desc), "advanced": advanced != 0
+            }),
+        );
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mipviz_highs_parameters(ptr: *const u8, len: usize) -> i32 {
+    unsafe {
+        let highs = Highs_create();
+        if highs.is_null() {
+            super::set_error("Could not initialize HiGHS".into());
+            return 1;
+        }
+        Highs_setBoolOptionValue(highs, c"output_flag".as_ptr(), 0);
+        let mut options = Map::<String, Value>::new();
+        if len == 0 {
+            mipviz_collect_highs_options(
+                highs,
+                std::ptr::from_mut(&mut options).cast(),
+                add_highs_option,
+            );
+            if let Some(threads) = options.get_mut("threads") {
+                threads["range"] = json!(["0", "1"]);
+                threads["description"] =
+                    json!("Browser thread count (0 for automatic, 1 for a single thread)");
+            }
+            // HiGHS documents some backends that are optional at compile time.
+            // Only offer choices accepted by this build.
+            for (name, candidates) in [
+                ("solver", "choose simplex ipm ipx hipo pdlp"),
+                ("mip_lp_solver", "choose simplex ipm ipx hipo"),
+                ("mip_ipm_solver", "choose ipm ipx hipo"),
+                ("presolve", "choose on off mip"),
+                ("parallel", "choose on off"),
+                ("run_crossover", "choose on off"),
+                ("ranging", "on off"),
+            ] {
+                if let Some(option) = options.get_mut(name) {
+                    let key = CString::new(name).unwrap();
+                    let choices: Vec<_> = candidates
+                        .split_whitespace()
+                        .filter(|s| {
+                            let value = CString::new(*s).unwrap();
+                            Highs_setStringOptionValue(highs, key.as_ptr(), value.as_ptr()) == 0
+                        })
+                        .collect();
+                    option["kind"] = json!("choice");
+                    option["range"] = json!(choices);
+                }
+            }
+        } else if let Err(message) = super::apply_highs_params(highs, super::read_str(ptr, len)) {
+            Highs_destroy(highs);
+            super::set_error(message);
+            return 1;
+        }
+        Highs_destroy(highs);
+        super::set_result(Value::Object(options).to_string());
+        0
+    }
+}
