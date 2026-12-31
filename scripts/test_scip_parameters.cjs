@@ -1,0 +1,112 @@
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+
+(async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(e.message));
+        await page.route('https://**', route => route.abort());
+        page.setDefaultTimeout(7500);
+        await page.goto(process.env.MIPVIZ_URL || 'http://127.0.0.1:8765/');
+        await page.click('[href="#parameters"]');
+        await page.locator('#sp-rows input').first().waitFor();
+        await page.click('[data-key="limits"]');
+        assert.equal(await page.locator('#sp-rows .sp-row').count(), 16);
+        await page.click('[title="limits/time = 300"]');
+        await page.click('[title="limits/gap = 0.01"]');
+        assert.equal(await page.inputValue('[aria-label="limits/time"]'), '300');
+        await page.click('#sp-text');
+        assert.match(await page.inputValue('#sp-source'), /limits\/time = 300\nlimits\/gap = 0\.01/);
+        await page.locator('#sp-file').setInputFiles({name: 'trial.set', mimeType:'text/plain',
+            buffer:Buffer.from('emphasis: feasibility\nlimits/nodes = 12\n')});
+        await page.waitForFunction(() => document.getElementById('sp-source').value.includes('limits/nodes'));
+        const download = page.waitForEvent('download');
+        await page.click('#sp-export');
+        assert.equal(require('node:fs').readFileSync(await (await download).path(), 'utf8'),
+            'emphasis: feasibility\nlimits/nodes = 12\n');
+        await page.click('#sp-explore');
+        assert.equal(await page.inputValue('[aria-label="limits/nodes"]'), '12');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !location.hash);
+        await page.locator('#file-input').setInputFiles({
+            name: 'options.lp', mimeType: 'text/plain',
+            buffer: Buffer.from('Maximize\n obj: x + y\nSubject To\n cap: 2 x + 2 y <= 5\nGenerals\n x y\nEnd\n')
+        });
+        const gear = page.locator('#solver-settings-btn');
+        const dialog = page.locator('#scip-params');
+        const field = name => dialog.getByLabel(name, {exact: true});
+        const category = name => page.locator('#sp-nav [data-key="' + name + '"]').click();
+        const saved = () => page.evaluate(() => loadSolverParams('scip'));
+        const seed = '# custom settings\nlimits/time = 50 # seconds';
+        await page.evaluate(s => saveSolverParams('scip', s), seed);
+        await gear.click();
+        assert.equal(await field('limits/time').inputValue(), '50');
+        assert.equal(await page.textContent('#sp-heuristics option:checked'), 'Follow Default');
+        await page.selectOption('#sp-global', 'feasibility');
+        assert.equal(await page.textContent('#sp-heuristics option:checked'), 'Follow Feasibility');
+        assert.equal(await page.inputValue('#sp-global'), 'feasibility');
+        await page.selectOption('#sp-presolving', 'off');
+        assert.equal(await field('presolving/maxrounds').inputValue(), '0');
+        await field('presolving/maxrounds').fill('6');
+        await page.click('#sp-changes');
+        assert.ok(Number(await page.textContent('#sp-modified')) > 20);
+        await page.fill('#sp-search', 'presolving/maxrounds');
+        assert.equal(await field('presolving/maxrounds').inputValue(), '6');
+        await dialog.getByLabel('Reset presolving/maxrounds to preset').click();
+        assert.equal(await field('presolving/maxrounds').inputValue(), '0');
+        await category('heuristics');
+        await page.selectOption('#sp-plugin', 'rins');
+        await field('heuristics/rins/copycuts').selectOption('FALSE');
+        assert.ok((await page.locator('.sp-row label').allTextContents()).every(t => t.startsWith('heuristics/rins/')));
+        await category('All parameters');
+        await page.fill('#sp-search', 'branching score function');
+        await field('branching/scorefunc').selectOption('s');
+        await page.click('#sp-text');
+        const text = await page.inputValue('#sp-source');
+        assert.match(text, /^emphasis: feasibility\nemphasis: presolving off/);
+        assert.ok(text.includes(seed));
+        assert.match(text, /heuristics\/rins\/copycuts = FALSE/);
+        assert.match(text, /branching\/scorefunc = s/);
+        assert.doesNotMatch(text, /presolving\/maxrounds/);
+        await page.fill('#sp-source', text + '\nlimits/nodes = 9223372036854775808');
+        await page.click('#sp-save');
+        assert.match(await page.textContent('#sp-status'), /range/);
+        assert.equal(await saved(), seed);
+        await page.fill('#sp-source', text.replace('50 #', '0 #'));
+        await page.click('#sp-explore');
+        await category('Common');
+        assert.equal(await field('limits/time').inputValue(), '0');
+        await page.click('#sp-save');
+        assert.equal(await saved(), text.replace('50 #', '0 #'));
+        assert.ok(await dialog.isHidden());
+        // This time limit must stop the real worker, but not the HiGHS relaxation.
+        await page.click('#solve-mip-btn');
+        await page.locator('#solve-modal-footer').waitFor();
+        assert.match(await page.textContent('#solve-modal-status'), /TimeLimit/);
+        await page.click('#solve-modal-close');
+        await page.click('#solve-lp-btn');
+        await page.waitForFunction(() => lpSolution && lpSolution.is_lp);
+        await page.click('#solve-lp-btn');
+        await page.setViewportSize({width: 390, height: 800});
+        await gear.click();
+        assert.equal(await page.inputValue('#sp-global'), 'feasibility');
+        await page.selectOption('#sp-category', 'heuristics');
+        await page.selectOption('#sp-plugin', 'rins');
+        assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+        await page.click('#sp-clear');
+        await page.keyboard.press('Escape');
+        assert.ok(await saved());
+        await gear.click();
+        await page.click('#sp-clear');
+        await page.click('#sp-save');
+        assert.equal(await saved(), '');
+        await page.click('[data-solver="highs"]');
+        await gear.click();
+        await page.locator('#solver-settings-text').waitFor();
+        assert.ok(await dialog.isHidden());
+        assert.deepEqual(errors, []);
+        console.log('SCIP parameter catalog, presets, overrides, validation, solver isolation and mobile layout passed');
+    } finally { await browser.close(); }
+})().catch(err => { console.error(err); process.exitCode = 1; });

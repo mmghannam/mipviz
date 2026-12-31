@@ -1257,7 +1257,7 @@ function doSolveMip() {
     // Terminate previous worker if any
     if (solveWorker) solveWorker.terminate();
 
-    solveWorker = new Worker('./solve-worker.js?v=4');
+    solveWorker = new Worker('./solve-worker.js?v=5');
 
     solveWorker.onmessage = function(e) {
         const msg = e.data;
@@ -1399,7 +1399,7 @@ document.getElementById('solve-visible-btn').addEventListener('click', async fun
     btn.textContent = 'Solving (' + visible.length + ')…';
     btn.disabled = true;
     try {
-        var result = await API.solveConstraintSubset(currentUploadFile, visible, true, getActiveSolverParams());
+        var result = await API.solveConstraintSubset(currentUploadFile, visible, true, loadSolverParams('highs'));
         if (typeof resetTableau === 'function') resetTableau();
         lpSolution = {...result, is_lp: true};
         solveLpBtn.textContent = 'Hide LP (obj: ' + formatNum(result.objective_value) + ', ' + visible.length + ' cons)';
@@ -1430,7 +1430,7 @@ solveLpBtn.addEventListener('click', async () => {
     solveLpBtn.textContent = 'Solving…';
     solveLpBtn.disabled = true;
     try {
-        const result = await API.solveRootLp(currentUploadFile, isPresolved, currentSolver, getActiveSolverParams());
+        const result = await API.solveRootLp(currentUploadFile, isPresolved, currentSolver, loadSolverParams('highs'));
         if (typeof resetTableau === 'function') resetTableau();
         lpSolution = {...result, is_lp: true};
         solveLpBtn.textContent = 'Hide LP (obj: ' + formatNum(lpSolution.objective_value) + ')';
@@ -1536,9 +1536,12 @@ function saveSolverParams(solver, text) {
     try {
         if (text && text.trim()) localStorage.setItem(solverParamsKey(solver), text);
         else localStorage.removeItem(solverParamsKey(solver));
-    } catch (_) {}
+        return true;
+    } catch (_) { return false; }
 }
 
+// LP relaxations always run in HiGHS. Only the MIP and root cut engines
+// follow the solver picker for their parameter syntax.
 function getActiveSolverParams() {
     return loadSolverParams(currentSolver);
 }
@@ -1581,6 +1584,10 @@ function updateSolverSettingsIndicator() {
     var docsLink = document.getElementById('solver-settings-docs');
 
     function open() {
+        if (currentSolver === 'scip') {
+            openScipParameters();
+            return;
+        }
         title.textContent = 'Parameters — ' + currentSolver.toUpperCase();
         text.value = loadSolverParams(currentSolver);
         text.placeholder = PLACEHOLDERS[currentSolver] || '';
@@ -4899,7 +4906,7 @@ async function resolveLpWithSavedCuts() {
     const oldLabel = btn ? btn.textContent : '';
     if (btn) { btn.textContent = 'Solving…'; btn.disabled = true; }
     try {
-        const result = await API.solveLpWithExtraRows(currentUploadFile, isPresolved, currentSolver, extraRows, getActiveSolverParams());
+        const result = await API.solveLpWithExtraRows(currentUploadFile, isPresolved, currentSolver, extraRows, loadSolverParams('highs'));
         if (typeof resetTableau === 'function') resetTableau();
         lpSolution = {...result, is_lp: true, tableau_context: tableauContext};
         if (solveLpBtn) {
@@ -6533,7 +6540,9 @@ function applyHashFilters(params) {
 // Load instance from URL on page load
 (function() {
     var params = parseHashParams();
-    if (params.url !== undefined || params.from !== undefined) {
+    if (['#parameters', '#parameters=limits'].includes(location.hash)) {
+        openScipParameters();
+    } else if (params.url !== undefined || params.from !== undefined) {
         modelImport.load(params);
     } else if (params.instance) {
         // Save filter params before loadInstanceFromUrl overwrites the hash
@@ -6545,7 +6554,9 @@ function applyHashFilters(params) {
     // Handle hash changes while on the same page (e.g. nav search)
     window.addEventListener('hashchange', function() {
         var p = parseHashParams();
-        if (p.url !== undefined || p.from !== undefined) {
+        if (['#parameters', '#parameters=limits'].includes(location.hash)) {
+            openScipParameters();
+        } else if (p.url !== undefined || p.from !== undefined) {
             location.reload();
         } else if (p.instance) {
             var saved = p;

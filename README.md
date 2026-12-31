@@ -31,6 +31,7 @@ A web tool for exploring the structure of Mixed-Integer Programming (MIP) instan
 - **Cliques & implications** extraction from presolve
 - **Symmetry detection** showing generators, components, and group size (SCIP)
 - **LP relaxation** and **MIP solving** with real-time log streaming
+- **SCIP parameters** are available from the homepage or solver gear. Browse by plugin or search descriptions, preview emphasis settings, edit overrides and import or export a `.set` file. Saved settings apply to SCIP solves and root cuts. LP relaxations use the separate HiGHS settings.
 - **Tableau explorer** via SCIP, with fractional basic integer variables, basis-inverse source multipliers, nonbasic deviations and reduced costs, reusable aggregation rows, and interactive GMI cuts from integer-weighted tableau-row combinations
 - **Lagrangian relaxation** bound plotting for individual constraints
 

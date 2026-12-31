@@ -1,11 +1,11 @@
 // Web Worker for MIP solving — runs SCIP or HiGHS in background thread
 // Log lines stream back via postMessage({type: 'log', line: ...})
 
-importScripts('mipviz_wasm.js');
+importScripts('mipviz_wasm.js?v=params1');
 
 let Module = null;
 
-MipVizWasm().then(mod => {
+MipVizWasm({ locateFile: path => path + "?v=params1" }).then(mod => {
     Module = mod;
     postMessage({ type: 'ready' });
 }).catch(err => {

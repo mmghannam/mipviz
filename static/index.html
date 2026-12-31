@@ -10,6 +10,7 @@
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/shepherd.js@11.2.0/dist/css/shepherd.css"/>
     <link rel="stylesheet" href="./style.css?v=108">
+    <link rel="stylesheet" href="./scip-parameters.css?v=5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -72,6 +73,8 @@
             </div>
             <div class="try-example">
                 <a href="#" class="try-instance-btn" id="try-random-btn" title="Press R">try a random instance (r)</a>
+                <span class="try-example-sep">&middot;</span>
+                <a class="try-instance-btn" href="#parameters">explore SCIP parameters</a>
                 <span class="try-example-sep">&middot;</span>
                 <button id="tour-btn" class="try-instance-btn tour-btn" title="Press T">take a tour (t)</button>
             </div>
@@ -306,6 +309,48 @@
     </footer>
 
     <!-- Solve MIP Modal -->
+    <dialog id="scip-params" aria-labelledby="sp-title">
+        <header>
+            <h2 id="sp-title">SCIP parameters</h2>
+            <div class="sp-switch">
+                <button id="sp-explore" aria-pressed="true">Explore</button>
+                <button id="sp-text" aria-pressed="false">.set text</button>
+            </div>
+            <a href="https://www.scipopt.org/doc/html/PARAMETERS.php" target="_blank" rel="noopener noreferrer">Docs ↗</a>
+            <button type="button" class="sp-close" aria-label="Close settings">×</button>
+        </header>
+        <section id="sp-browser">
+            <div id="sp-presets"></div>
+            <div class="sp-overview"><span id="sp-summary"></span><button id="sp-changes"></button></div>
+            <div class="sp-body">
+                <nav aria-label="Parameter categories" id="sp-nav"></nav>
+                <div class="sp-main">
+                    <div class="sp-tools">
+                        <input id="sp-search" type="search" placeholder="Search all names and descriptions" aria-label="Search parameters" autocomplete="off" autofocus>
+                        <select id="sp-category" aria-label="Parameter category"></select>
+                        <select id="sp-plugin" aria-label="Plugin" hidden></select>
+                        <span id="sp-count" aria-live="polite"></span>
+                    </div>
+                    <div id="sp-rows"></div>
+                </div>
+            </div>
+        </section>
+        <section id="sp-raw" hidden>
+            <div class="sp-files">
+                <p>SCIP reads emphasis settings first, then individual overrides.</p>
+                <input type="file" id="sp-file" accept=".set,.txt" hidden>
+                <button id="sp-import">Open .set</button>
+                <button id="sp-export">Download .set</button>
+            </div>
+            <textarea id="sp-source" aria-label="SCIP settings text" spellcheck="false" placeholder="emphasis: feasibility&#10;limits/time = 60"></textarea>
+        </section>
+        <footer>
+            <button id="sp-clear">Reset all</button>
+            <span id="sp-status" role="status"></span>
+            <button class="sp-close">Cancel</button>
+            <button id="sp-save">Save settings</button>
+        </footer>
+    </dialog>
     <div id="solve-modal" class="solve-modal hidden">
         <div class="solve-modal-content">
             <div class="solve-modal-header">
@@ -327,19 +372,20 @@
 
     <script src="./star-count.js?v=1"></script>
     <script>window.__wasmAvailable = false;</script>
-    <script src="./mipviz_wasm.js" onload="window.__wasmAvailable=true" onerror=""></script>
+    <script src="./mipviz_wasm.js?v=params1" onload="window.__wasmAvailable=true" onerror=""></script>
     <script src="./theme.js?v=1"></script>
     <script src="./config.js?v=1"></script>
-    <script src="./api.js?v=9"></script>
+    <script src="./api.js?v=10"></script>
     <script src="./marked.min.js"></script>
     <script src="./nav-search.js?v=2"></script>
     <script src="./vendor/xz-decompress-0.2.3.min.js"></script>
     <script src="./external-import.js?v=4"></script>
     <script src="./qs.js?v=1"></script>
     <script src="./objective-matrix.js?v=1"></script>
-    <script src="./app.js?v=103"></script>
+    <script src="./scip-parameters.js?v=4"></script>
+    <script src="./app.js?v=105"></script>
     <script src="./tableau-gmi.js?v=1"></script>
-    <script src="./tableau.js?v=12"></script>
+    <script src="./tableau.js?v=13"></script>
     <script src="./tableau-gmi-ui.js?v=1"></script>
     <script src="./dirpicker.js?v=1"></script>
     <script src="./lagrangian.js?v=7"></script>

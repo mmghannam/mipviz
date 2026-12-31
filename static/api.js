@@ -3,7 +3,7 @@
 const API = (() => {
     let Module = null;
     let wasmReady = false;
-    let wasmReadyPromise = MipVizWasm().then(mod => {
+    let wasmReadyPromise = MipVizWasm({ locateFile: path => path + "?v=params1" }).then(mod => {
         Module = mod;
         wasmReady = true;
     });
@@ -31,6 +31,19 @@ const API = (() => {
         const str = Module.UTF8ToString(ptr, len);
         Module._mipviz_free_result();
         return JSON.parse(str);
+    }
+
+    // A blank request describes the loaded build. Presets return only differences.
+    function scipParameters(settings = '') {
+        const input = writeString(settings);
+        try {
+            const status = Module._mipviz_scip_parameters(input.ptr, input.len);
+            const result = readResult();
+            if (status !== 0) throw new Error(result.error);
+            return result;
+        } finally {
+            freeStr(input);
+        }
     }
 
     // Write file bytes to Emscripten virtual FS and return the path
@@ -371,6 +384,7 @@ const API = (() => {
 
     return {
         ensureReady,
+        scipParameters,
         parseModel,
         presolveModel,
         getReductions,
